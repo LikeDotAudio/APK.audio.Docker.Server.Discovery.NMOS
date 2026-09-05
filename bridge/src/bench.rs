@@ -420,7 +420,7 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_table_says_which_table() {
+    fn a_missing_block_says_which_block() {
         let error = parse(r#"{ "Bench": { "blocks": {} } }"#, "test").expect_err("no tables");
         assert!(error.to_string().contains("Devices"), "{error}");
     }
