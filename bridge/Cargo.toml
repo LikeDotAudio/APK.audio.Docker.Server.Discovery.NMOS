@@ -40,9 +40,23 @@ name = "apkaudio-nmos-bridge"
 version = "0.1.0"
 edition = "2024"
 
+# TWO BINARIES OVER ONE LIBRARY. `nmos-bridge` registers what is ON the bench;
+# `nmos-simulation` registers what is DRAWN on Simulation/Bench.json, under a
+# node of its own with `apk.audio/simulated` on every resource. They share the
+# UUIDv5 derivation, the Registration client, the lease and the Node API,
+# because two copies of `ids.rs` is how two nodes on one bench come to disagree
+# about a resource id. src/lib.rs opens with the rest of that reasoning.
+[lib]
+name = "apkaudio_nmos_bridge"
+path = "src/lib.rs"
+
 [[bin]]
 name = "nmos-bridge"
 path = "src/main.rs"
+
+[[bin]]
+name = "nmos-simulation"
+path = "src/simmain.rs"
 
 [dependencies]
 # The bus. Blocking client, one thread: there is no async runtime here to

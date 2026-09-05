@@ -210,7 +210,7 @@ fn first_environment(names: &[&str]) -> Option<String> {
 /// and from `/app` in the container, and no one chain of `..` is right in all
 /// three. A fixed relative path here is the string-path-verified-by-nothing
 /// that CLAUDE.md section 5 attributes three production outages to.
-fn find_ini() -> Option<PathBuf> {
+pub(crate) fn find_ini() -> Option<PathBuf> {
     const CANDIDATES: [&str; 2] = ["config.ini", "bridge/config.ini"];
     let mut directory = env::current_dir().ok()?;
     loop {

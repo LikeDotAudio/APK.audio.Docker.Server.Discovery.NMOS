@@ -42,21 +42,12 @@
 //! The catalog lock is taken to fold a message and dropped before any HTTP, so
 //! a registry that has stopped answering slows registration and never the bus.
 
-mod browse;
-mod catalog;
-mod config;
-mod element;
-mod ids;
-mod nmos;
-mod nodeapi;
-mod registry;
-
-use catalog::{Catalog, Change};
-use config::Config;
-use element::Element;
-use nmos::{ElementResources, NodeIdentity};
-use nodeapi::{Shared, Snapshot};
-use registry::{Heartbeat, RegistryClient};
+use apkaudio_nmos_bridge::catalog::{Catalog, Change};
+use apkaudio_nmos_bridge::config::Config;
+use apkaudio_nmos_bridge::element::{self, Element};
+use apkaudio_nmos_bridge::nmos::{self, ElementResources, NodeIdentity};
+use apkaudio_nmos_bridge::nodeapi::{self, Shared, Snapshot};
+use apkaudio_nmos_bridge::registry::{self, Heartbeat, RegistryClient};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
