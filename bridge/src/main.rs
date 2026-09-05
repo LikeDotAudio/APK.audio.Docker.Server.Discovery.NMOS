@@ -10,10 +10,11 @@
 //!
 //! One job, stated as a sentence because it is the contract: **everything the
 //! DataBus carries traffic about, except this process, becomes one NMOS Device
-//! named `APK:audio:…` in the registry, with a Sender if it puts something out
-//! and a Receiver if it takes something in.** A scope is a destination. A
-//! generator is a source. A thing that has only ever declared itself is a
-//! device with nothing to route.
+//! named `APK:audio:…` in the registry, with a Sender and a Receiver.** What
+//! varies is not whether the endpoints exist but what they claim: a scope is a
+//! destination, a generator is a source, and a thing that has only ever
+//! declared itself carries `apk.audio/endpoint-basis: declared` on both. See
+//! `nmos.rs` for why that is a tag rather than an absence.
 //!
 //! # What it must not do
 //!

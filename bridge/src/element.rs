@@ -50,9 +50,10 @@
 //! and `mqtt_agent.py` published a retained `{"state":"ONLINE"}` for fourteen
 //! managers while running none of them. So `config` alone sets
 //! [`Evidence::Declared`], only `status` and `telemetry` set [`Evidence::Live`],
-//! and `nmos.rs` gives a declared element a Device and no endpoints — it is in
-//! the catalogue, and there is nothing on it to route. NMOS has no third state
-//! and this bridge will not invent one by asserting the second.
+//! and `nmos.rs` stamps a declared element's Sender and Receiver
+//! `apk.audio/endpoint-basis: declared`. NMOS has no third state; the bridge
+//! writes the missing word into a tag rather than asserting the second state
+//! or hiding the element behind an absence.
 //!
 //! A retained `enable` does NOT make an element live, and that is the subtle
 //! one: `enable` is a sticky setpoint written by a WIDGET, so it is evidence
@@ -305,8 +306,8 @@ pub const KEYWORDS: [(&str, Direction); 34] = [
 /// is the honest answer rather than a default: `known_devices.rs` one directory
 /// over answers an unrecognised model with `"Unknown Instrument"` for the same
 /// reason. An undirected device is still registered — it is a box that is
-/// there — it just offers nothing to route until somebody says which way it
-/// points.
+/// there — and its endpoints say `declared` until something proves which way
+/// it points.
 pub fn infer_direction(text: &str) -> Direction {
     let haystack = text.to_ascii_lowercase();
     for (word, direction) in KEYWORDS {

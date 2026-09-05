@@ -12,9 +12,31 @@
 //!    removal the *bus* asks for, and it is exact.
 //! 3. **Liveness decays; identity outlives it.** An element whose live
 //!    evidence has not been refreshed inside `stale_after` drops back to
-//!    `Declared` and loses its endpoints — it is still in the catalogue,
-//!    there is just nothing on it to route. One that has said nothing at all
-//!    inside `forget_after` is dropped.
+//!    `Declared`, and its endpoints stop claiming to be observed — it is still
+//!    in the catalogue, there is just nothing on it that has moved lately. One
+//!    that HAS been live and then says nothing at all inside `forget_after` is
+//!    dropped.
+//!
+//! # A timer must not forget a declaration, and this is why
+//!
+//! `forget_after` applies only to an element that has been LIVE at least once,
+//! and the exception is load-bearing rather than a nicety. A retained `config`
+//! is replayed by the broker exactly once — on subscribe — and never again,
+//! however present the thing that wrote it is. So `last_seen` for a
+//! declaration-only element is frozen at the moment this process connected, and
+//! a timer measured against it counts down to zero on every element that has
+//! not started talking.
+//!
+//! It did. Four of this bench's five elements — `ESP32_Beskar2d2`, `HAL_Fader`,
+//! `HID:SpaceNavigator`, `MonitorProbes:LinuxDesktop` — were registered at
+//! start-up and withdrawn from the registry five minutes later, every time,
+//! leaving one device standing out of five and a controller looking at a bench
+//! that appeared to be emptying itself.
+//!
+//! There is no timer to replace it with, because there does not need to be one:
+//! rule 2 is the removal signal for a declaration and it is EXACT. The broker
+//! holds the retained message; clearing it delivers a zero-length payload to
+//! this process, which is a withdrawal. Nothing is guessed and nothing expires.
 //!
 //! # Where the two timeouts come from
 //!
@@ -32,7 +54,7 @@
 //! Deleting the element would mean re-creating it from that same retained
 //! message a second later, forever. Decaying it to `Declared` says the true
 //! thing — *this was declared, nothing has proved it lately* — and `nmos.rs`
-//! renders that as a Device with no Sender and no Receiver.
+//! renders that as endpoints tagged `apk.audio/endpoint-basis: declared`.
 
 use crate::element::{fold, observe, Element, Evidence};
 use std::collections::BTreeMap;
@@ -130,7 +152,12 @@ impl Catalog {
         let mut forgotten = Vec::new();
 
         for (key, entry) in self.entries.iter_mut() {
-            if now.saturating_sub(entry.last_seen) > self.forget_after {
+            // `last_live == 0` is "has never been live", which for a retained
+            // declaration is a permanent state rather than a stage — see the
+            // header. Such an element leaves the catalogue when the broker says
+            // so and at no other time.
+            let has_ever_been_live = entry.last_live > 0;
+            if has_ever_been_live && now.saturating_sub(entry.last_seen) > self.forget_after {
                 forgotten.push(key.clone());
                 continue;
             }
@@ -246,11 +273,27 @@ mod tests {
     }
 
     #[test]
-    fn an_element_that_says_nothing_for_the_long_window_is_forgotten() {
+    fn an_element_that_went_live_and_then_silent_is_forgotten() {
         let mut c = catalog();
-        c.apply("APK.audio/System/BareMetal/HAL_Fader/config", b"{}", 1_000);
+        c.apply("APK.audio/System/BareMetal/HAL_Fader/status", b"{}", 1_000);
         let changes = c.sweep(1_400);
         assert!(changes.iter().any(|ch| matches!(ch, Change::Remove(_))));
+        assert_eq!(c.elements().count(), 0);
+    }
+
+    #[test]
+    fn a_declaration_is_never_forgotten_on_a_timer() {
+        // The four-of-five withdrawal, asserted. A retained `config` replays
+        // once and never again, so no amount of elapsed time is evidence that
+        // the thing that wrote it has gone.
+        let mut c = catalog();
+        c.apply("APK.audio/System/BareMetal/ESP32_Beskar2d2/config", b"{}", 1_000);
+        assert!(c.sweep(9_999).is_empty(), "a declaration expired on a timer");
+        assert_eq!(c.elements().count(), 1);
+
+        // And the broker's own withdrawal still removes it, immediately.
+        let change = c.apply("APK.audio/System/BareMetal/ESP32_Beskar2d2/config", b"", 10_000);
+        assert!(matches!(change, Some(Change::Remove(_))));
         assert_eq!(c.elements().count(), 0);
     }
 

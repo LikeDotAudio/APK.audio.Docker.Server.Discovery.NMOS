@@ -23,13 +23,33 @@
 //! files away from the change. Naming the transport truthfully avoids that
 //! collision as a side effect rather than as a trick.
 //!
-//! # A declared element gets a Device and nothing else
+//! # Every element gets a Device, a Sender and a Receiver
 //!
-//! `Evidence::Declared` means a retained `config` and no sighting. NMOS has no
-//! word for that, so the bridge does not invent one: the element gets a Device,
-//! so the catalogue is complete, and no Sender and no Receiver, so there is
-//! nothing a controller can route to something that may not be there. The
-//! evidence is in the tags either way.
+//! Everything the DataBus carries traffic about is addressable on it and
+//! observable through it, so every element registers the full set: a Device,
+//! and under it a Source, a Flow, a Sender and a Receiver. A controller reading
+//! this registry sees the bench as it is — one transmitter and one receiver per
+//! thing — rather than a list of devices with nothing on them.
+//!
+//! **That is a claim about the BUS, not about the thing.** So the claim is
+//! qualified where a controller will read it, on the endpoint itself:
+//!
+//! ```text
+//!   apk.audio/endpoint-basis = observed   this element's own traffic moved
+//!                                         this way — it emitted, or it was
+//!                                         addressed.
+//!   apk.audio/endpoint-basis = declared   nothing has moved this way yet. The
+//!                                         endpoint is the DataBus's, offered
+//!                                         on the element's behalf.
+//! ```
+//!
+//! Until 2026-09-05 a declared element got a Device and nothing else, on the
+//! argument that NMOS has no word for "declared" and the bridge would not
+//! invent one. The argument was sound and the result was not: four of this
+//! bench's five elements are retained `config` and no more, so the registry
+//! showed four devices a controller could see and not one endpoint it could
+//! act on. The tag above is the word NMOS lacked, and it is on the resource
+//! rather than in a document beside it.
 //!
 //! # Every claim carries how it was arrived at
 //!
@@ -133,6 +153,25 @@ fn tags(element: &Element) -> Value {
         json!([format!("{}:{}", element.label, element.direction.label())]),
     );
     Value::Object(map)
+}
+
+/// An endpoint's tags: the element's, plus how THIS endpoint was arrived at.
+///
+/// Separate from `apk.audio/direction-basis`, which says how the element's
+/// direction was decided (read off the bus, or matched from a class string).
+/// This one says whether the endpoint in hand is backed by traffic that has
+/// actually moved. Both can differ per resource of the same element: a probe
+/// that has only ever emitted carries `observed` on its Sender and `declared`
+/// on its Receiver, which is the true statement about each.
+fn endpoint_tags(element: &Element, observed: bool) -> Value {
+    let mut tags = tags(element);
+    if let Some(map) = tags.as_object_mut() {
+        map.insert(
+            "apk.audio/endpoint-basis".into(),
+            json!([if observed { "observed" } else { "declared" }]),
+        );
+    }
+    tags
 }
 
 fn describe(element: &Element) -> String {
@@ -258,76 +297,84 @@ pub fn resources_for(element: &Element, node_id: &str, version: &str) -> Element
         "controls": [],
     });
 
-    // Endpoints exist only where something has proved the element is running.
-    // See the module header.
+    // Every element gets both endpoints — see the module header. What varies is
+    // the CLAIM each carries, and it is written on the endpoint rather than
+    // decided by its absence.
+    //
+    // `observed` needs the element to have both moved that way and been seen
+    // doing it: a direction read off a topic the bus stopped carrying is a
+    // memory, and `Evidence::Live` is what separates the two. `enable` is the
+    // one leaf that sets a direction without proving liveness, deliberately —
+    // see `element.rs` — so an element known only by a widget's setpoint
+    // reports `declared` on both sides, which is what is true about it.
     let live = element.evidence == Evidence::Live;
+    let out_tags = endpoint_tags(element, live && element.direction.source);
+    let in_tags = endpoint_tags(element, live && element.direction.destination);
 
-    let (source, flow, sender) = if live && element.direction.source {
-        let source_id = resource_id("source", key);
-        let flow_id = resource_id("flow", key);
-        let source = json!({
-            "id": source_id,
-            "version": version,
-            "label": format!("{} out", element.label),
-            "description": format!("What {} puts on the DataBus.", element.label),
-            "tags": tags,
-            "caps": {},
-            "device_id": device_id,
-            "parents": [],
-            "clock_name": null,
-            "format": FORMAT,
-        });
-        let flow = json!({
-            "id": flow_id,
-            "version": version,
-            "label": format!("{} out", element.label),
-            "description": format!("JSON documents from {}.", element.label),
-            "tags": tags,
-            "source_id": source_id,
-            "device_id": device_id,
-            "parents": [],
-            "format": FORMAT,
-            "media_type": MEDIA_TYPE,
-        });
-        let sender = json!({
-            "id": resource_id("sender", key),
-            "version": version,
-            "label": format!("{} out", element.label),
-            "description": description,
-            "tags": tags,
-            "flow_id": flow_id,
-            "transport": TRANSPORT,
-            "device_id": device_id,
-            // An MQTT sender has no SDP. `null` is the schema's own way of
-            // saying a transport file is not available, and it is the truth
-            // here — the manifest for this stream is a topic name, which is in
-            // the `apk.audio/bus-topic` tag above.
-            "manifest_href": null,
-            "interface_bindings": [],
-            "subscription": { "receiver_id": null, "active": false },
-        });
-        (Some(source), Some(flow), Some(sender))
-    } else {
-        (None, None, None)
-    };
-
-    let receiver = (live && element.direction.destination).then(|| {
-        json!({
-            "id": resource_id("receiver", key),
-            "version": version,
-            "label": format!("{} in", element.label),
-            "description": description,
-            "tags": tags,
-            "device_id": device_id,
-            "transport": TRANSPORT,
-            "interface_bindings": [],
-            "subscription": { "sender_id": null, "active": false },
-            "format": FORMAT,
-            "caps": { "media_types": [MEDIA_TYPE] },
-        })
+    let source_id = resource_id("source", key);
+    let flow_id = resource_id("flow", key);
+    let source = json!({
+        "id": source_id,
+        "version": version,
+        "label": format!("{} out", element.label),
+        "description": format!("What {} puts on the DataBus.", element.label),
+        "tags": out_tags,
+        "caps": {},
+        "device_id": device_id,
+        "parents": [],
+        "clock_name": null,
+        "format": FORMAT,
+    });
+    let flow = json!({
+        "id": flow_id,
+        "version": version,
+        "label": format!("{} out", element.label),
+        "description": format!("JSON documents from {}.", element.label),
+        "tags": out_tags,
+        "source_id": source_id,
+        "device_id": device_id,
+        "parents": [],
+        "format": FORMAT,
+        "media_type": MEDIA_TYPE,
+    });
+    let sender = json!({
+        "id": resource_id("sender", key),
+        "version": version,
+        "label": format!("{} out", element.label),
+        "description": description,
+        "tags": out_tags,
+        "flow_id": flow_id,
+        "transport": TRANSPORT,
+        "device_id": device_id,
+        // An MQTT sender has no SDP. `null` is the schema's own way of
+        // saying a transport file is not available, and it is the truth
+        // here — the manifest for this stream is a topic name, which is in
+        // the `apk.audio/bus-topic` tag above.
+        "manifest_href": null,
+        "interface_bindings": [],
+        "subscription": { "receiver_id": null, "active": false },
+    });
+    let receiver = json!({
+        "id": resource_id("receiver", key),
+        "version": version,
+        "label": format!("{} in", element.label),
+        "description": description,
+        "tags": in_tags,
+        "device_id": device_id,
+        "transport": TRANSPORT,
+        "interface_bindings": [],
+        "subscription": { "sender_id": null, "active": false },
+        "format": FORMAT,
+        "caps": { "media_types": [MEDIA_TYPE] },
     });
 
-    ElementResources { device, source, flow, sender, receiver }
+    ElementResources {
+        device,
+        source: Some(source),
+        flow: Some(flow),
+        sender: Some(sender),
+        receiver: Some(receiver),
+    }
 }
 
 #[cfg(test)]
@@ -349,24 +396,38 @@ mod tests {
     }
 
     #[test]
-    fn a_live_source_gets_a_source_a_flow_and_a_sender_and_no_receiver() {
+    fn a_live_source_is_observed_out_and_declared_in() {
+        // Both endpoints exist; only one of them is a claim about the element.
         let element = element_from(&["APK.audio/System/BareMetal/HAL_Fader/status"]);
         let r = resources_for(&element, &node().id, "1:0");
         assert!(r.source.is_some() && r.flow.is_some() && r.sender.is_some());
-        assert!(r.receiver.is_none());
+        let sender = r.sender.as_ref().expect("a sender");
+        let receiver = r.receiver.as_ref().expect("a receiver");
+        assert_eq!(sender["tags"]["apk.audio/endpoint-basis"], json!(["observed"]));
+        assert_eq!(receiver["tags"]["apk.audio/endpoint-basis"], json!(["declared"]));
     }
 
     #[test]
-    fn a_declared_element_gets_a_device_and_nothing_to_route() {
-        // The rule the module header states, asserted: a retained config is not
-        // a sighting, and NMOS is not told it is one.
+    fn a_declared_element_gets_endpoints_that_say_they_are_declared() {
+        // A retained config is still not a sighting, and NMOS is still not told
+        // it is one — `apk.audio/evidence` says `config` and both endpoints say
+        // `declared`. What changed on 2026-09-05 is that the element is now
+        // routable-looking rather than invisible; see the module header.
         let element = element_from(&["APK.audio/System/BareMetal/ESP32_Beskar2d2/config"]);
         assert_eq!(element.evidence, Evidence::Declared);
         let r = resources_for(&element, &node().id, "1:0");
-        assert!(r.source.is_none() && r.flow.is_none() && r.sender.is_none());
-        assert!(r.receiver.is_none());
-        assert_eq!(r.in_registration_order().len(), 1);
+        assert_eq!(r.in_registration_order().len(), 5);
         assert_eq!(r.device["tags"]["apk.audio/evidence"], json!(["config"]));
+        for (kind, value) in r.in_registration_order() {
+            if kind == "device" {
+                continue;
+            }
+            assert_eq!(
+                value["tags"]["apk.audio/endpoint-basis"],
+                json!(["declared"]),
+                "{kind} claimed traffic that has never moved",
+            );
+        }
     }
 
     #[test]
@@ -436,7 +497,10 @@ mod tests {
         let r = resources_for(&inferred, &node().id, "1:0");
         assert_eq!(r.device["tags"]["apk.audio/direction-basis"], json!(["inferred"]));
         assert!(r.receiver.is_some(), "a scope is a destination");
-        assert!(r.sender.is_none());
+        // The sender exists — every element gets one — but it does not pretend
+        // the scope has ever put anything out.
+        let sender = r.sender.as_ref().expect("a sender");
+        assert_eq!(sender["tags"]["apk.audio/endpoint-basis"], json!(["declared"]));
     }
 
     #[test]
