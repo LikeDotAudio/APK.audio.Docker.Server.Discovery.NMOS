@@ -1,0 +1,17 @@
+{
+    "label": "NMOS mock node",
+    "description": "The fixture Receiver.md and Transmitter.md describe. PLAN-315.01.",
+    "logging_level": 0,
+    "http_trace": false,
+    "how_many": 5,
+    "registry_address": "nmos-registry",
+    "registration_port": 3210,
+    "registry_version": "v1.3",
+    "discovery_backoff_max": 10,
+    "node_port": 3212,
+    "connection_port": 3215,
+    "events_port": 3216,
+    "events_ws_port": 3217,
+    "channelmapping_port": 3215,
+    "activate_senders": true
+}

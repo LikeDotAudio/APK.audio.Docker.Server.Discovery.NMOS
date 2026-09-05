@@ -1,0 +1,14 @@
+{
+    "label": "NMOS test registry",
+    "description": "IS-04 Registration + Query, IS-09 System. PLAN-315.01.",
+    "pri": 10,
+    "logging_level": 0,
+    "http_trace": false,
+    "allow_invalid_resources": false,
+    "settings_port": 3209,
+    "registration_port": 3210,
+    "query_port": 3211,
+    "query_ws_port": 3213,
+    "system_port": 10641,
+    "registration_expiry_interval": 12
+}

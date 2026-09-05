@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<!--
+  The NMOS bench, as one page. Served by the `nmos-sandbox` container in
+  docker-compose.yml beside this file.
+
+  IT IS A FILE NOW, AND THAT IS THE POINT. This page used to be a Python string
+  inside run_test_sandbox.py, written to disk and opened with webbrowser.open()
+  by the same 357-line script that also started four subprocesses -- so the page
+  could not be edited without editing a process launcher, and could not be
+  served without running one. PLAN-315.01.
+
+  EVERY URL HERE IS A PUBLISHED 127.0.0.1 ADDRESS, not a compose service name.
+  This runs in the reader's BROWSER, on the host, where `nmos-registry` does not
+  resolve. The service names are for the containers; keep the two apart.
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🎛️ NMOS Bench</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --line: #30363d;
+    --ink: #c9d1d9; --dim: #8b949e; --white: #ffffff;
+    --accent: #58a6ff; --good: #3fb950; --bad: #f85149;
+  }
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg); color: var(--ink); margin: 0; padding: 40px 20px;
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 1100px; margin: 0 auto; }
+  h1 { font-size: 2.2rem; color: var(--accent); margin: 0 0 6px; }
+  p.subtitle { color: var(--dim); margin: 0 0 32px; }
+  h2 { color: var(--white); font-size: 1.2rem; margin: 40px 0 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 20px; text-decoration: none; color: inherit; display: flex; flex-direction: column;
+    transition: border-color .15s, transform .15s;
+  }
+  .card:hover { border-color: var(--accent); transform: translateY(-3px); }
+  .card h3 { margin: 0 0 8px; color: var(--white); font-size: 1.1rem; }
+  .card p { color: var(--dim); margin: 0 0 14px; flex-grow: 1; line-height: 1.5; }
+  .url { font-family: ui-monospace, monospace; background: var(--bg); color: #79c0ff;
+         padding: 8px; border-radius: 6px; font-size: .85rem; word-break: break-all; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px; margin-bottom: 8px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; text-align: center; }
+  .stat h4 { margin: 0 0 6px; color: var(--dim); font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
+  .stat .value { font-size: 2rem; font-weight: 800; color: var(--white); }
+  .reading { color: var(--dim); font-size: .85rem; margin: 0 0 24px; }
+  .reading.down { color: var(--bad); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--line); font-size: .9rem; }
+  th { color: var(--ink); }
+  td { color: var(--dim); }
+  td.mono { font-family: ui-monospace, monospace; color: #79c0ff; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+  footer { color: var(--dim); font-size: .85rem; margin-top: 48px; line-height: 1.6; }
+  footer code { color: #79c0ff; }
+</style>
+</head>
+<body>
+<main>
+
+  <h1>🎛️ NMOS Bench</h1>
+  <p class="subtitle">
+    Registry, mock node, conformance suite. Four containers on one loopback network —
+    <code>docker compose -f 'APK:DOCKERS/Discovery:NMOS/docker-compose.yml' up -d</code>
+  </p>
+
+  <h2>📡 What the registry is holding</h2>
+  <div class="stats">
+    <div class="stat"><h4>Nodes</h4><div class="value" id="count-nodes">—</div></div>
+    <div class="stat"><h4>Devices</h4><div class="value" id="count-devices">—</div></div>
+    <div class="stat"><h4>Senders</h4><div class="value" id="count-senders">—</div></div>
+    <div class="stat"><h4>Receivers</h4><div class="value" id="count-receivers">—</div></div>
+  </div>
+  <!-- A dash is not a zero. An unreachable registry and an empty one are
+       different facts, and the four tiles above cannot tell them apart on their
+       own -- which is the whole complaint PLAN-315.01 makes about the rig. -->
+  <p class="reading" id="reading">Reading the Query API…</p>
+
+  <h2>🗂️ The registry — IS-04 Registration &amp; Query, IS-09 System</h2>
+  <div class="grid">
+    <a class="card" target="_blank" href="http://127.0.0.1:3210/x-nmos/registration/v1.3/">
+      <h3>Registration API</h3>
+      <p>Where a node POSTs itself and then heartbeats. IS-04 v1.3.</p>
+      <div class="url">http://127.0.0.1:3210/x-nmos/registration/v1.3/</div>
+    </a>
+    <a class="card" target="_blank" href="http://127.0.0.1:3211/x-nmos/query/v1.3/">
+      <h3>Query API</h3>
+      <p>What a controller reads to find things. The one endpoint that proves a registration actually landed.</p>
+      <div class="url">http://127.0.0.1:3211/x-nmos/query/v1.3/</div>
+    </a>
+    <a class="card" target="_blank" href="http://127.0.0.1:10641/x-nmos/system/v1.0/">
+      <h3>System API</h3>
+      <p>IS-09 — global configuration and the PTP domain every device is meant to agree on.</p>
+      <div class="url">http://127.0.0.1:10641/x-nmos/system/v1.0/</div>
+    </a>
+    <a class="card" target="_blank" href="http://127.0.0.1:3209/settings/all/">
+      <h3>Settings API</h3>
+      <p>nmos-cpp's own, not an AMWA specification: the settings this registry actually resolved at start.</p>
+      <div class="url">http://127.0.0.1:3209/settings/all/</div>
+    </a>
+  </div>
+
+  <h2>🎚️ The mock node — IS-04 Node, IS-05 Connection, IS-07 Events</h2>
+  <div class="grid">
+    <a class="card" target="_blank" href="http://127.0.0.1:3212/x-nmos/node/v1.3/">
+      <h3>Node API</h3>
+      <p>Five senders and five receivers, queryable direct rather than through the registry.</p>
+      <div class="url">http://127.0.0.1:3212/x-nmos/node/v1.3/</div>
+    </a>
+    <a class="card" target="_blank" href="http://127.0.0.1:3215/x-nmos/connection/v1.1/">
+      <h3>Connection API</h3>
+      <p>IS-05. A PATCH on a receiver's <code>staged</code> endpoint is what routes a stream — and what the rig asserts.</p>
+      <div class="url">http://127.0.0.1:3215/x-nmos/connection/v1.1/</div>
+    </a>
+    <a class="card" target="_blank" href="http://127.0.0.1:3215/x-nmos/channelmapping/v1.0/">
+      <h3>Channel Mapping API</h3>
+      <p>IS-08. Which input channel arrives on which output, below the level IS-05 works at.</p>
+      <div class="url">http://127.0.0.1:3215/x-nmos/channelmapping/v1.0/</div>
+    </a>
+    <a class="card" target="_blank" href="http://127.0.0.1:3216/x-nmos/events/v1.0/">
+      <h3>Events API</h3>
+      <p>IS-07. Tally and GPIO as an event stream. Not routed by anything here yet — PLAN-316.01 scopes it out.</p>
+      <div class="url">http://127.0.0.1:3216/x-nmos/events/v1.0/</div>
+    </a>
+  </div>
+
+  <h2>✅ The suite that grades it</h2>
+  <div class="grid">
+    <a class="card" target="_blank" href="http://127.0.0.1:5000/" style="border-color: var(--good);">
+      <h3 style="color: var(--good);">AMWA NMOS Testing Tool</h3>
+      <p>The official conformance suite, pinned by digest. Point it at the rows below and read the mandatory results.</p>
+      <div class="url">http://127.0.0.1:5000/</div>
+    </a>
+    <a class="card" target="_blank" href="http://127.0.0.1:5001/">
+      <h3>Testing Façade</h3>
+      <p>What the Controller suites drive when the thing under test is a controller rather than a node.</p>
+      <div class="url">http://127.0.0.1:5001/</div>
+    </a>
+  </div>
+
+  <h2>📋 What to type into the suite</h2>
+  <div class="panel">
+    <p style="margin-top:0; color: var(--dim);">
+      Inside the compose network the tool reaches these by SERVICE NAME. The
+      published <code>127.0.0.1</code> addresses in the cards above are for this
+      page and for <code>nmos_rig.py</code>; typing one of those into the tool
+      points it at the testing container's own loopback and finds nothing.
+    </p>
+    <table>
+      <thead><tr><th>API</th><th>Host</th><th>Port</th><th>Version</th></tr></thead>
+      <tbody>
+        <tr><td>IS-04 Registration</td><td class="mono">nmos-registry</td><td class="mono">3210</td><td>v1.3</td></tr>
+        <tr><td>IS-04 Query</td><td class="mono">nmos-registry</td><td class="mono">3211</td><td>v1.3</td></tr>
+        <tr><td>IS-09 System</td><td class="mono">nmos-registry</td><td class="mono">10641</td><td>v1.0</td></tr>
+        <tr><td>IS-04 Node</td><td class="mono">nmos-node</td><td class="mono">3212</td><td>v1.3</td></tr>
+        <tr><td>IS-05 Connection</td><td class="mono">nmos-node</td><td class="mono">3215</td><td>v1.1</td></tr>
+        <tr><td>IS-08 Channel Mapping</td><td class="mono">nmos-node</td><td class="mono">3215</td><td>v1.0</td></tr>
+        <tr><td>IS-07 Events</td><td class="mono">nmos-node</td><td class="mono">3216</td><td>v1.0</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <footer>
+    <p>
+      The fifth NMOS agent in this repository is not here and cannot be:
+      <code>Protocol-nmos</code> is an IS-04/IS-09 mDNS <em>discovery</em> browser, it is a
+      library with no binary, and the orchestrator drives it under
+      <code>network_mode: host</code> because multicast does not cross a bridge.
+      It runs in the BareMetal and WebPortal stacks.
+    </p>
+    <p>
+      Five steps, asserted rather than printed:
+      <code>python3 'APK:DOCKERS/Discovery:NMOS/nmos_rig.py'</code> —
+      or <code>./.apk.scripts/check.sh nmos</code>.
+    </p>
+  </footer>
+
+</main>
+
+<script>
+  // The Query API, read from the browser. `mode: cors` is implicit and
+  // nmos-cpp sends Access-Control-Allow-Origin: *, so this works from a page
+  // served on a different port -- which is the only reason the sandbox can be
+  // its own container rather than something the registry has to serve.
+  async function count(resource) {
+    const r = await fetch(`http://127.0.0.1:3211/x-nmos/query/v1.3/${resource}`);
+    if (!r.ok) throw new Error(`${resource}: ${r.status}`);
+    return (await r.json()).length;
+  }
+
+  async function refresh() {
+    const reading = document.getElementById('reading');
+    try {
+      const [nodes, devices, senders, receivers] = await Promise.all(
+        ['nodes', 'devices', 'senders', 'receivers'].map(count));
+      document.getElementById('count-nodes').innerText = nodes;
+      document.getElementById('count-devices').innerText = devices;
+      document.getElementById('count-senders').innerText = senders;
+      document.getElementById('count-receivers').innerText = receivers;
+      reading.className = 'reading';
+      reading.innerText = nodes === 0
+        ? `Registry answered at ${new Date().toLocaleTimeString()} — and is holding nothing. The mock node has not registered.`
+        : `Registry answered at ${new Date().toLocaleTimeString()}.`;
+    } catch (e) {
+      // Leave the tiles showing whatever they last read. Zeroing them here
+      // would say "the registry is empty", which is a different claim.
+      reading.className = 'reading down';
+      reading.innerText = `Query API unreachable on 127.0.0.1:3211 — ${e.message}. Is the stack up?`;
+    }
+  }
+
+  refresh();
+  setInterval(refresh, 2000);
+</script>
+</body>
+</html>

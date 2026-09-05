@@ -1,0 +1,28 @@
+# /home/container-config, read by rhastie/nmos-cpp's entrypoint.sh. key=value,
+# and every key here overrides a default that is WRONG for this bench.
+#
+# run_mqtt=FALSE is the load-bearing one. The image ships run_mqtt=TRUE and
+# starts a mosquitto on 1883 inside itself. This repository already has three
+# stacks that start a broker and a standing rule that two of them on one host
+# collide on 1883 -- see the header of Broker:MQTT/docker-compose.yml. An
+# NMOS registry has no business being a fourth. IS-07 over MQTT is out of scope
+# here (PLAN-316.01 names it as conditional on tally routing that is not built).
+#
+# update_ptp_domain=FALSE: the image's default is TRUE, which makes the
+# entrypoint POST admin/admin credentials to https://localhost/admin on every
+# start, on the theory that it is running on a Mellanox switch. It is not. The
+# curl fails after a five second connect timeout and the container reports an
+# error that has nothing to do with NMOS.
+#
+# update_label=FALSE: TRUE rewrites `label` in registry.json with the container
+# hostname, which is a random hex id. The label is how a person tells this
+# registry apart from a real one in a Query API listing, so it is stated in
+# conf/registry.json and left alone.
+
+registry_json=/home/registry.json
+node_json=/home/node.json
+log_output=FALSE
+update_label=FALSE
+update_ptp_domain=FALSE
+run_mqtt=FALSE
+advertise_mqtt=FALSE

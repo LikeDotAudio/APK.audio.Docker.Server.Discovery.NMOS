@@ -1,0 +1,188 @@
+# Discovery:NMOS -- the NMOS bench. Every NMOS agent, in one stack.
+#
+# NOTHING HERE IS AN APK.audio COMPONENT, and the naming says so. The other four
+# stacks under APK:DOCKERS/ share the compose project `apk-audio` so they clump
+# as one group in `docker ps` and in Docker Desktop; this one is `nmos`, on its
+# own, because a registry, a mock node and the AMWA conformance suite are the
+# SPECIFICATION's furniture -- they would still be here if this repository were
+# about something else. Grouping them with the ecosystem's own containers is
+# what makes a reader take the mock node for a device we ship.
+#
+#     docker compose -f 'APK:DOCKERS/Discovery:NMOS/docker-compose.yml' up -d --build
+#     ./.apk.scripts/check.sh nmos
+#     xdg-open http://127.0.0.1:3208/            # the sandbox dashboard
+#
+# `--build`, EVERY TIME, AND IT IS NOT OPTIONAL. Nothing here is bind-mounted:
+# conf/ and sandbox/ are COPYed into three images by the Dockerfile beside this
+# file, because a bind whose source crosses a colon is refused by the daemon on
+# this engine even in compose's long form. The Dockerfile header carries the
+# error and the evidence. So a config edit does not reach a running container
+# until the image is rebuilt, and `up -d` alone will quietly serve you the old
+# settings.
+#
+# WHAT THIS STACK IS FOR. Five runner scripts under
+# `APK:Documentation/230_Standards and Protocols/Protocols/nmos/` built a C++
+# source tree called `nmos-cpp-master/` that has never been in this repository:
+# `git ls-files` matched zero paths containing `nmos-cpp`, so all five failed
+# after their dependency check on a directory that was not there, while three
+# documents beside them said in the present tense that we were "actively
+# utilizing" it. PLAN-315.01 named that and recommended the published container
+# over vendoring the source or fetching it at run time. This is that container,
+# and the runners are gone -- `nmos_rig.py` beside this file replaced all five.
+#
+# THE PORTS ARE nmos-cpp's OWN DEFAULTS, not the image's. rhastie/nmos-cpp
+# overrides them to 8010/8011/11000 in its baked-in registry.json and node.json;
+# conf/registry.json and conf/node.json put them back to the numbers the
+# specification community uses and that this repo's own documents
+# already quote. Both files are mounted OVER the image's copies for that reason.
+#
+# EVERYTHING IS PUBLISHED ON 127.0.0.1, DELIBERATELY. An IS-05 Connection API is
+# a media router with no authentication in front of it: a PATCH to
+# /single/receivers/<id>/staged on port 3215 re-points a stream. BCP-003-01 is
+# the answer to that and it needs a certificate story this bench does not have
+# (PLAN-316.01 scopes it out on purpose). Until then the loopback prefix is the
+# only control, exactly as it is for mosquitto_container.conf in the sibling
+# MQTT stack -- widening it hands stream routing to the network.
+#
+# THIS STACK STARTS NO BROKER. conf/container-config sets run_mqtt=FALSE against
+# the image's own TRUE; see that file for why a fourth mosquitto on 1883 is not
+# available here.
+
+name: nmos
+
+services:
+
+  # 1. The registry. IS-04 Registration + Query, IS-09 System.
+  #
+  # RUN_NODE is unset, which is how the image's entrypoint chooses the registry
+  # binary -- it tests `RUN_NODE = TRUE` and falls through to
+  # /home/nmos-cpp-registry otherwise. The image ships RUN_NODE=FALSE in its
+  # ENV, so nothing needs to be said here; it is stated on the node below
+  # because there the value is load-bearing.
+  nmos-registry:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: nmos-cpp
+    image: nmos-cpp:local
+    container_name: NMOS-Registry
+    restart: unless-stopped
+    ports:
+      # LOOPBACK -- see the header. All four.
+      - "127.0.0.1:3209:3209"     # Settings API (nmos-cpp's own, not an IS-)
+      - "127.0.0.1:3210:3210"     # IS-04 Registration API
+      - "127.0.0.1:3211:3211"     # IS-04 Query API
+      - "127.0.0.1:3213:3213"     # IS-04 Query API WebSocket
+      - "127.0.0.1:10641:10641"   # IS-09 System API
+    healthcheck:
+      # The QUERY API, not the port. A listening socket proves the process
+      # started; this proves the registry will answer the read that every other
+      # service in this stack depends on. `--fail` is what turns a 4xx/5xx into
+      # a non-zero exit -- without it curl reports success on an error page.
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:3211/x-nmos/query/v1.3/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  # 2. The mock node. The fixture Receiver.md and Transmitter.md describe:
+  # five senders and five receivers that register themselves and then heartbeat.
+  nmos-node:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: nmos-cpp
+    image: nmos-cpp:local
+    container_name: NMOS-Node
+    restart: unless-stopped
+    depends_on:
+      nmos-registry:
+        condition: service_healthy
+    environment:
+      # THE ONE SWITCH between the two binaries in this image. Unset or FALSE
+      # runs the registry, so a typo here silently gives you a second registry
+      # that never registers anything -- and the symptom is an empty
+      # /x-nmos/query/v1.3/nodes, which reads exactly like a node that failed.
+      RUN_NODE: "TRUE"
+    ports:
+      - "127.0.0.1:3212:3212"     # IS-04 Node API
+      - "127.0.0.1:3215:3215"     # IS-05 Connection API + IS-08 Channel Mapping
+      - "127.0.0.1:3216:3216"     # IS-07 Events API
+      - "127.0.0.1:3217:3217"     # IS-07 Events WebSocket
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:3212/x-nmos/node/v1.3/self"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  # 3. The AMWA NMOS Testing Tool -- the suite the industry grades with.
+  #
+  # PINNED BY DIGEST — in the Dockerfile, which is where both base images are
+  # now named. PLAN-316.01 says why in one line: `latest` on a conformance
+  # suite means the gate's meaning changes without a commit. A green lane has
+  # to be a green lane against a stated version of the rules.
+  nmos-testing:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: nmos-testing
+    image: nmos-testing:local
+    container_name: NMOS-Testing
+    restart: unless-stopped
+    depends_on:
+      nmos-registry:
+        condition: service_healthy
+    ports:
+      # TWO PORTS, AND THE REST ARE DELIBERATELY NOT PUBLISHED. This container
+      # binds far more than the two below -- 5007, 5008, 5101-5106, 5201 and
+      # 5301-5306 were observed in use, plus 6000-6005 -- but every one of them
+      # is a MOCK SERVICE that exists for the device under test to call back
+      # into. The device under test here is `nmos-node`, which is on this
+      # network and reaches all of them by service name. Publishing them would
+      # put a mock registry on the host's loopback next to the real one, which
+      # is the confusion this stack exists to prevent.
+      - "127.0.0.1:5000:5000"   # the GUI, and the REST API a runner POSTs to
+      - "127.0.0.1:5001:5001"   # the Testing Facade (Controller suites)
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:5000/"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+  # 4. The sandbox dashboard -- the demo page, and the only thing here a person
+  # opens rather than a script.
+  #
+  # It used to be 250 lines of HTML held inside a Python string in
+  # run_test_sandbox.py, written to disk and opened with webbrowser.open() by
+  # the same script that started four processes. Splitting the two is what let
+  # the page become a container: nginx serves the file, the stack starts the
+  # services, and neither has an opinion about the other. The page is static
+  # and reads the Query API from the BROWSER, so its URLs are the published
+  # 127.0.0.1 ones -- not the service names the containers use.
+  nmos-sandbox:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: sandbox
+    image: nmos-sandbox:local
+    container_name: NMOS-Sandbox
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3208:80"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+# ONE NETWORK, AND IT IS NOT THE DEFAULT BRIDGE. The testing tool starts mock
+# services on the same ports the real ones use; an isolated network is what
+# keeps its mock registry from being reachable as `nmos-registry` by anything
+# outside this stack, and keeps this stack's registry off the bridge the
+# WebPortal and SQL stacks share.
+networks:
+  default:
+    name: nmos
