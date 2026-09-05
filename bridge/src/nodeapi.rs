@@ -23,10 +23,16 @@
 //! Roughly a hundred lines of `TcpListener` against `tiny_http` or `hyper`.
 //! The deciding argument is not size: the Dockerfile beside this crate builds
 //! with `context: .` and every dependency has to be fetchable at image-build
-//! time, and this server answers exactly six GET shapes with JSON. HTTP/1.1,
-//! one request per connection, `Connection: close` — a Query API client and
-//! `curl` are both happy with that, and keep-alive would buy nothing a node
-//! polled every few seconds can measure.
+//! time, and this server answers exactly six GET shapes. HTTP/1.1, one request
+//! per connection, `Connection: close` — a Query API client and `curl` are both
+//! happy with that, and keep-alive would buy nothing a node polled every few
+//! seconds can measure.
+//!
+//! Two representations of those six shapes, chosen on `Accept` the way every
+//! nmos-cpp API on this bench chooses: JSON for anything without an opinion,
+//! and for a browser the same document with its child paths and its id
+//! references as anchors. `browse.rs` renders that; nothing here routes on it,
+//! so the two representations cannot disagree about what exists.
 
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -91,7 +97,7 @@ impl Snapshot {
 
 pub type Shared = Arc<RwLock<Snapshot>>;
 
-const COLLECTIONS: [&str; 5] = ["devices", "sources", "flows", "senders", "receivers"];
+pub const COLLECTIONS: [&str; 5] = ["devices", "sources", "flows", "senders", "receivers"];
 
 /// The whole routing table, as a pure function so it can be tested without a
 /// socket. Returns `(status, body)`.
@@ -175,14 +181,21 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
     let mut request_line = String::new();
     reader.read_line(&mut request_line)?;
 
-    // Drain the headers. Not parsed — nothing here reads one — but they have to
-    // come off the socket before the response goes back, or a client that sent
-    // a body sees its own request echoed into the next read.
+    // The headers have to come off the socket before the response goes back, or
+    // a client that sent a body sees its own request echoed into the next read.
+    // Exactly one of them is read on the way past: `Accept` chooses between the
+    // document and the page — see `browse.rs` for why the page exists.
+    let mut accept = String::new();
     let mut line = String::new();
     loop {
         line.clear();
         if reader.read_line(&mut line)? == 0 || line.trim().is_empty() {
             break;
+        }
+        if let Some((name, value)) = line.split_once(':') {
+            if name.trim().eq_ignore_ascii_case("accept") {
+                accept = value.trim().to_string();
+            }
         }
     }
 
@@ -207,13 +220,23 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
         (405, json!({ "code": 405, "error": "this Node API is read-only" }))
     };
 
-    let payload = serde_json::to_vec(&body).unwrap_or_else(|_| b"{}".to_vec());
+    // One document, two representations, and the JSON is what an unopinionated
+    // client gets. `Vary: Accept` is not decoration: a shared cache that stored
+    // the browser's page and served it to the AMWA testing tool would fail the
+    // node on content type alone.
+    let html = crate::browse::wants_html(&accept);
+    let (content_type, payload) = if html {
+        ("text/html; charset=utf-8", crate::browse::render(path, status, &body).into_bytes())
+    } else {
+        ("application/json", serde_json::to_vec(&body).unwrap_or_else(|_| b"{}".to_vec()))
+    };
     write!(
         stream,
         "HTTP/1.1 {status} {}\r\n\
-         Content-Type: application/json\r\n\
+         Content-Type: {content_type}\r\n\
          Content-Length: {}\r\n\
          Access-Control-Allow-Origin: *\r\n\
+         Vary: Accept\r\n\
          Connection: close\r\n\r\n",
         reason(status),
         payload.len(),
@@ -222,7 +245,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
     stream.flush()
 }
 
-fn reason(status: u16) -> &'static str {
+pub fn reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
         404 => "Not Found",

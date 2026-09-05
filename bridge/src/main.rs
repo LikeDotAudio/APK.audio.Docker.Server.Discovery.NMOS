@@ -42,6 +42,7 @@
 //! The catalog lock is taken to fold a message and dropped before any HTTP, so
 //! a registry that has stopped answering slows registration and never the bus.
 
+mod browse;
 mod catalog;
 mod config;
 mod element;
