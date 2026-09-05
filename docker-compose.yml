@@ -1,4 +1,4 @@
-# Discovery:NMOS -- the NMOS bench. Every NMOS agent, in one stack.
+# Server:Discovery:NMOS -- the NMOS bench. Every NMOS agent, in one stack.
 #
 # NOTHING HERE IS AN APK.audio COMPONENT, and the naming says so. The other four
 # stacks under APK:DOCKERS/ share the compose project `apk-audio` so they clump
@@ -8,7 +8,7 @@
 # about something else. Grouping them with the ecosystem's own containers is
 # what makes a reader take the mock node for a device we ship.
 #
-#     docker compose -f 'APK:DOCKERS/Discovery:NMOS/docker-compose.yml' up -d --build
+#     docker compose -f 'APK:DOCKERS/Server:Discovery:NMOS/docker-compose.yml' up -d --build
 #     ./.apk.scripts/check.sh nmos
 #     xdg-open http://127.0.0.1:3208/            # the sandbox dashboard
 #

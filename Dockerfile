@@ -1,4 +1,4 @@
-# APK:DOCKERS/Discovery:NMOS — the three images of the NMOS bench.
+# APK:DOCKERS/Server:Discovery:NMOS — the three images of the NMOS bench.
 #
 # Three targets, three unrelated bases, one recipe:
 #
@@ -13,7 +13,7 @@
 # `source:target:mode` string on its way to the daemon, and the daemon refuses
 #
 #   invalid volume specification:
-#     '…/Discovery:NMOS/conf/registry.json:/home/registry.json:ro'
+#     '…/Server:Discovery:NMOS/conf/registry.json:/home/registry.json:ro'
 #
 # — the same class of failure the README already records for `docker -v`. The
 # sibling MQTT stack carries the identical mount and fails identically on this

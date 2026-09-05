@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The five steps of testSchema.md, each one asserting rather than printing.
 
-    python3 'APK:DOCKERS/Discovery:NMOS/nmos_rig.py'
-    python3 'APK:DOCKERS/Discovery:NMOS/nmos_rig.py' --up
+    python3 'APK:DOCKERS/Server:Discovery:NMOS/nmos_rig.py'
+    python3 'APK:DOCKERS/Server:Discovery:NMOS/nmos_rig.py' --up
     ./.apk.scripts/check.sh nmos
 
 WHAT THIS OWNS. testSchema.md specifies an integration flow in five steps:

@@ -4,7 +4,7 @@
 # run_mqtt=FALSE is the load-bearing one. The image ships run_mqtt=TRUE and
 # starts a mosquitto on 1883 inside itself. This repository already has three
 # stacks that start a broker and a standing rule that two of them on one host
-# collide on 1883 -- see the header of Broker:MQTT/docker-compose.yml. An
+# collide on 1883 -- see the header of Server:Broker:MQTT/docker-compose.yml. An
 # NMOS registry has no business being a fourth. IS-07 over MQTT is out of scope
 # here (PLAN-316.01 names it as conditional on tally routing that is not built).
 #

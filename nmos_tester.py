@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One question, asked over HTTP: is there an NMOS registry there, and what is in it?
 
-    python3 'APK:DOCKERS/Discovery:NMOS/nmos_tester.py'
+    python3 'APK:DOCKERS/Server:Discovery:NMOS/nmos_tester.py'
     python3 '…/nmos_tester.py' --registry http://10.0.0.9:3211 --path /x-nmos/query/v1.3/nodes
 
 Moved here from `APK:Documentation/230_Standards and Protocols/Protocols/nmos/`
@@ -52,7 +52,7 @@ def main():
         # A refused connection is the ordinary answer when the stack is down,
         # and the useful half of the message is what to type next.
         print(f"❌ [NMOS] {e}")
-        print("   docker compose -f 'APK:DOCKERS/Discovery:NMOS"
+        print("   docker compose -f 'APK:DOCKERS/Server:Discovery:NMOS"
               "/docker-compose.yml' up -d --build")
         return 1
 
