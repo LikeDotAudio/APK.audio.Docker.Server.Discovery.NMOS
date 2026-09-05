@@ -1,0 +1,447 @@
+//! `nmos-bridge` — the APK.audio DataBus, published as an NMOS node.
+//!
+//! ```text
+//!   cargo run --manifest-path 'APK:DOCKERS/Server:Discovery:NMOS/bridge/Cargo.toml'
+//!   cargo run --manifest-path '…/bridge/Cargo.toml' -- --dry-run --for 10
+//!   ./.apk.scripts/check.sh nmos-bridge
+//! ```
+//!
+//! # What this owns
+//!
+//! One job, stated as a sentence because it is the contract: **everything the
+//! DataBus carries traffic about, except this process, becomes one NMOS Device
+//! named `APK:audio:…` in the registry, with a Sender if it puts something out
+//! and a Receiver if it takes something in.** A scope is a destination. A
+//! generator is a source. A thing that has only ever declared itself is a
+//! device with nothing to route.
+//!
+//! # What it must not do
+//!
+//! * **It must not route anything.** It publishes what the bus already carries;
+//!   the Devices it registers advertise no IS-05 control, and its own Node API
+//!   is read-only. See `nodeapi.rs`.
+//! * **It must not register itself.** `element.rs` reads two topic roots and
+//!   neither of them can name this process — an agent is not a device. The
+//!   exclusion is structural rather than a name filter, which is why there is no
+//!   list of names to keep in step.
+//! * **It must not write to the bus.** It is a reader. Nothing here publishes,
+//!   so nothing here can be mistaken on the wire for the thing it is describing.
+//!
+//! # The three threads, and why the work is split that way
+//!
+//! ```text
+//!   main        one blocking loop over the bus. Folds messages into the catalog.
+//!   heartbeat   renews the node's 12-second lease, and sweeps stale elements.
+//!   node API    accepts, one thread per connection. See nodeapi.rs.
+//! ```
+//!
+//! The heartbeat is NOT on the bus loop, and that is the load-bearing part: a
+//! burst of telemetry would otherwise be able to let the lease expire, and the
+//! registry garbage-collects a late node together with every resource under it.
+//! The catalog lock is taken to fold a message and dropped before any HTTP, so
+//! a registry that has stopped answering slows registration and never the bus.
+
+mod catalog;
+mod config;
+mod element;
+mod ids;
+mod nmos;
+mod nodeapi;
+mod registry;
+
+use catalog::{Catalog, Change};
+use config::Config;
+use element::Element;
+use nmos::{ElementResources, NodeIdentity};
+use nodeapi::{Shared, Snapshot};
+use registry::{Heartbeat, RegistryClient};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
+
+const USAGE: &str = "\
+nmos-bridge — the APK.audio DataBus, published as an NMOS node.
+
+    --dry-run          watch the bus and print what would be registered.
+                       Touches neither the registry nor a listening socket.
+    --for <seconds>    with --dry-run, how long to watch. Default 10.
+    --config <path>    a config.ini to read instead of the one found by
+                       walking up from the working directory.
+    --help
+";
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Everything the three threads share.
+struct Bridge {
+    identity: NodeIdentity,
+    /// `None` in `--dry-run`: nothing is registered and nothing is deleted.
+    registry: Option<RegistryClient>,
+    catalog: Mutex<Catalog>,
+    snapshot: Shared,
+    /// False when the registry has never had this node, or has forgotten it.
+    /// The heartbeat thread reads this and re-registers everything.
+    node_live: AtomicBool,
+}
+
+impl Bridge {
+    /// Put the node into the registry. Everything else depends on it existing.
+    fn register_node(&self) -> bool {
+        let Some(registry) = &self.registry else { return true };
+        let node = nmos::node_resource(&self.identity, &nmos::version_now());
+        match registry.register("node", &node) {
+            Ok(status) => {
+                if let Ok(mut snapshot) = self.snapshot.write() {
+                    snapshot.node = node;
+                }
+                println!("   ✅ [bridge] node {} registered ({status})", self.identity.id);
+                self.node_live.store(true, Ordering::SeqCst);
+                true
+            }
+            Err(e) => {
+                eprintln!("   ⚠️  [bridge] node not registered — {e}");
+                self.node_live.store(false, Ordering::SeqCst);
+                false
+            }
+        }
+    }
+
+    /// Register one element's resources, parents first.
+    ///
+    /// A failure part-way through is left as it is rather than rolled back: a
+    /// Device with no Sender is a device that offers nothing, which is a state
+    /// this bridge writes on purpose elsewhere and a controller already knows
+    /// how to read. Unwinding it would replace a partial truth with a missing
+    /// device, and the next successful registration completes it anyway.
+    fn register_element(&self, element: &Element) {
+        let resources = nmos::resources_for(element, &self.identity.id, &nmos::version_now());
+        self.remember(element, &resources);
+
+        let Some(registry) = &self.registry else { return };
+        for (kind, resource) in resources.in_registration_order() {
+            if let Err(e) = registry.register(kind, resource) {
+                eprintln!("   ⚠️  [bridge] {} {kind} not registered — {e}", element.label);
+                // A rejection is about this resource; a transport failure means
+                // the registry is gone and the lease is next to fail. The
+                // heartbeat thread is what notices and re-registers, so this
+                // stops here rather than hammering a dead socket five times.
+                if matches!(e, registry::RegistryError::Transport(_)) {
+                    self.node_live.store(false, Ordering::SeqCst);
+                    return;
+                }
+            }
+        }
+        println!("   📎 [bridge] {}", element.summary());
+    }
+
+    /// Withdraw one element's resources, children first.
+    fn withdraw_element(&self, element: &Element) {
+        let resources = nmos::resources_for(element, &self.identity.id, &nmos::version_now());
+        if let Ok(mut snapshot) = self.snapshot.write() {
+            for (kind, id) in resources.in_deletion_order() {
+                snapshot.remove(kind, &id);
+            }
+        }
+        let Some(registry) = &self.registry else { return };
+        for (kind, id) in resources.in_deletion_order() {
+            if let Err(e) = registry.delete(kind, &id) {
+                eprintln!("   ⚠️  [bridge] {} {kind} not withdrawn — {e}", element.label);
+            }
+        }
+        println!("   🗑️  [bridge] {} withdrawn", element.label);
+    }
+
+    /// Keep the Node API's answer identical to what the registry was told.
+    ///
+    /// One document, two readers — a node whose own API disagrees with its
+    /// registration is the hardest kind of NMOS fault to see, because both
+    /// halves answer 200.
+    fn remember(&self, element: &Element, resources: &ElementResources) {
+        let Ok(mut snapshot) = self.snapshot.write() else { return };
+        // Withdraw first: an element that has just lost its endpoints (liveness
+        // decayed) must not keep serving yesterday's sender.
+        for (kind, id) in resources.in_deletion_order() {
+            snapshot.remove(kind, &id);
+        }
+        let _ = element;
+        for (kind, resource) in resources.in_registration_order() {
+            snapshot.insert(kind, resource);
+        }
+    }
+
+    fn apply(&self, change: Change) {
+        match change {
+            Change::Upsert(element) => self.register_element(&element),
+            Change::Remove(element) => self.withdraw_element(&element),
+        }
+    }
+
+    /// Put the whole catalog back into a registry that lost it.
+    fn resync(&self) {
+        if !self.register_node() {
+            return;
+        }
+        let elements: Vec<Element> = match self.catalog.lock() {
+            Ok(catalog) => catalog.elements().cloned().collect(),
+            Err(_) => return,
+        };
+        println!("   🔁 [bridge] re-registering {} element(s)", elements.len());
+        for element in &elements {
+            self.register_element(element);
+        }
+    }
+}
+
+fn main() {
+    let mut dry_run = false;
+    let mut watch_for = 10u64;
+    let mut ini: Option<PathBuf> = None;
+
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--dry-run" => dry_run = true,
+            "--for" => watch_for = args.next().and_then(|v| v.parse().ok()).unwrap_or(watch_for),
+            "--config" => ini = args.next().map(PathBuf::from),
+            "--help" | "-h" => {
+                print!("{USAGE}");
+                return;
+            }
+            other => {
+                eprintln!("nmos-bridge: unknown argument {other:?}\n\n{USAGE}");
+                std::process::exit(2);
+            }
+        }
+    }
+
+    let config = Config::load(ini.as_deref());
+    if !config.enabled {
+        println!("   ⏸️  [bridge] disabled in config.ini; nothing to do");
+        return;
+    }
+
+    let hostname = std::env::var("HOSTNAME")
+        .ok()
+        .filter(|h| !h.trim().is_empty())
+        .unwrap_or_else(|| "apk-nmos-bridge".to_string());
+    let mut identity = NodeIdentity::new(
+        format!("{}DataBus", config.label_prefix),
+        &config.node_advertise_host,
+        config.node_port,
+        hostname,
+    );
+
+    let snapshot: Shared = Arc::new(RwLock::new(Snapshot::default()));
+
+    // The Node API first, and the registration after it. A node registered
+    // before its API answers is an address that refuses connections for as long
+    // as it takes to bind — a small window, and the one a controller polling
+    // the registry lands in.
+    if !dry_run {
+        match nodeapi::serve(&config.node_bind_host, config.node_port, Arc::clone(&snapshot)) {
+            Ok(bound) => {
+                // Bound, not requested. `port = 0` means "any", and advertising
+                // the number that was asked for would send controllers nowhere.
+                identity = NodeIdentity::new(
+                    identity.label.clone(),
+                    &config.node_advertise_host,
+                    bound,
+                    identity.hostname.clone(),
+                );
+                println!(
+                    "   🌐 [bridge] Node API on http://{}:{bound}/x-nmos/node/{}/",
+                    config.node_bind_host,
+                    nmos::API_VERSION
+                );
+            }
+            Err(e) => {
+                // A hard failure, not a degraded start. CLAUDE.md section 5: a
+                // missing prerequisite is never a skip. Registering a node whose
+                // API could not bind publishes an address that does not answer.
+                eprintln!(
+                    "❌ [bridge] the Node API could not bind {}:{} — {e}\n\
+                     \x20  Something else holds the port, or the host is not on this machine.",
+                    config.node_bind_host, config.node_port
+                );
+                std::process::exit(1);
+            }
+        }
+    }
+
+    let bridge = Arc::new(Bridge {
+        identity,
+        registry: (!dry_run).then(|| RegistryClient::new(&config.registry_host, config.registry_port)),
+        catalog: Mutex::new(Catalog::new(
+            config.label_prefix.clone(),
+            config.stale_after,
+            config.forget_after,
+        )),
+        snapshot,
+        node_live: AtomicBool::new(false),
+    });
+
+    println!("\x1b[1mnmos-bridge\x1b[0m — the DataBus, as an NMOS node");
+    println!(
+        "   bus mqtt://{}:{} {}  ·  registry http://{}:{}",
+        config.broker_host,
+        config.broker_port,
+        config.describe_credentials(),
+        config.registry_host,
+        config.registry_port,
+    );
+    if dry_run {
+        println!("   🔍 [bridge] dry run — watching for {watch_for}s, registering nothing");
+    } else {
+        bridge.register_node();
+    }
+
+    // The bus.
+    let mut options = rumqttc::MqttOptions::new(
+        format!("apkaudio-nmos-bridge-{}", std::process::id()),
+        &config.broker_host,
+        config.broker_port,
+    );
+    options.set_keep_alive(Duration::from_secs(30));
+    if let Some((username, password)) = config.credentials() {
+        options.set_credentials(username, password);
+    }
+    let (client, mut connection) = rumqttc::Client::new(options, 64);
+
+    if dry_run {
+        let deadline = Arc::clone(&bridge);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(watch_for));
+            print_dry_run(&deadline);
+            std::process::exit(0);
+        });
+    } else {
+        let beat = Arc::clone(&bridge);
+        let interval = config.heartbeat_seconds.max(1);
+        let sweep_every = config.stale_after.max(5) / 3;
+        std::thread::spawn(move || heartbeat_loop(beat, interval, sweep_every.max(1)));
+    }
+
+    for notification in connection.iter() {
+        match notification {
+            Ok(rumqttc::Event::Incoming(rumqttc::Packet::ConnAck(_))) => {
+                // Subscriptions do not survive a reconnect, so they are made
+                // HERE rather than once at start-up. A bridge that subscribed
+                // only on the first connect goes silent after the broker
+                // restarts and looks exactly like a bus with nothing on it.
+                for filter in element::SUBSCRIPTIONS {
+                    if let Err(e) = client.subscribe(filter, rumqttc::QoS::AtLeastOnce) {
+                        eprintln!("   ⚠️  [bridge] cannot subscribe {filter} — {e}");
+                    }
+                }
+                println!("   🚀 [bridge] on the bus; watching {}", element::SUBSCRIPTIONS.join(" and "));
+            }
+            Ok(rumqttc::Event::Incoming(rumqttc::Packet::Publish(publish))) => {
+                let change = match bridge.catalog.lock() {
+                    // The lock is dropped HERE, before any HTTP. A registry
+                    // that has stopped answering must slow registration and
+                    // never the bus.
+                    Ok(mut catalog) => catalog.apply(&publish.topic, &publish.payload, now_secs()),
+                    Err(e) => {
+                        eprintln!("❌ [bridge] the catalog lock is poisoned — {e}");
+                        std::process::exit(1);
+                    }
+                };
+                if let Some(change) = change {
+                    bridge.apply(change);
+                }
+            }
+            Ok(_) => {}
+            Err(e) => {
+                // rumqttc's own loop reconnects; this is the report, and it is
+                // rate-limited by the client's backoff rather than by a sleep
+                // here. A refused connection on a bench with no broker is the
+                // ordinary case and must not be fatal — the Node API stays up
+                // and answers with what it has.
+                eprintln!("   ⚠️  [bridge] bus: {e}");
+                std::thread::sleep(Duration::from_secs(2));
+            }
+        }
+    }
+}
+
+/// Renew the lease, and age the catalog.
+///
+/// Both on this thread because both are clocks, and neither may be behind the
+/// bus loop. See the module header.
+fn heartbeat_loop(bridge: Arc<Bridge>, interval: u64, sweep_every: u64) {
+    let mut since_sweep = 0u64;
+    loop {
+        std::thread::sleep(Duration::from_secs(interval));
+
+        if !bridge.node_live.load(Ordering::SeqCst) {
+            bridge.resync();
+        } else {
+            match bridge
+                .registry
+                .as_ref()
+                .map(|r| r.heartbeat(&bridge.identity.id))
+            {
+                Some(Ok(Heartbeat::Held)) | None => {}
+                Some(Ok(Heartbeat::Expired)) => {
+                    // The registry garbage-collected this node, and everything
+                    // under it went with it. Not a log line — a fact to act on.
+                    eprintln!("   ⚠️  [bridge] the registry has forgotten this node; re-registering");
+                    bridge.node_live.store(false, Ordering::SeqCst);
+                    bridge.resync();
+                }
+                Some(Err(e)) => {
+                    eprintln!("   ⚠️  [bridge] heartbeat failed — {e}");
+                    bridge.node_live.store(false, Ordering::SeqCst);
+                }
+            }
+        }
+
+        since_sweep += interval;
+        if since_sweep >= sweep_every {
+            since_sweep = 0;
+            let changes = match bridge.catalog.lock() {
+                Ok(mut catalog) => catalog.sweep(now_secs()),
+                Err(_) => continue,
+            };
+            for change in changes {
+                bridge.apply(change);
+            }
+        }
+    }
+}
+
+/// What `--dry-run` prints: the elements, and the resources each would make.
+///
+/// A table rather than JSON, because the question it answers is "did the bridge
+/// see my bench, and did it get the directions right" — and that is read by a
+/// person. The JSON is one `--dry-run`-less run away.
+fn print_dry_run(bridge: &Bridge) {
+    let elements: Vec<Element> = match bridge.catalog.lock() {
+        Ok(catalog) => catalog.elements().cloned().collect(),
+        Err(_) => return,
+    };
+    println!("\n\x1b[1m{} element(s) on the bus\x1b[0m", elements.len());
+    println!(
+        "   {:<44} {:<18} {:<8} {:<9} {}",
+        "LABEL", "DIRECTION", "BASIS", "EVIDENCE", "CLASS"
+    );
+    for element in &elements {
+        println!("   {}", element.summary());
+        let resources = nmos::resources_for(element, &bridge.identity.id, "0:0");
+        let kinds: Vec<&str> = resources.in_registration_order().iter().map(|(k, _)| *k).collect();
+        println!("      → {}", kinds.join(", "));
+    }
+    if elements.is_empty() {
+        println!(
+            "   Nothing under {}.\n   \
+             That is an answer, not a failure: it means no element has announced itself.",
+            element::SUBSCRIPTIONS.join(" or "),
+        );
+    }
+}

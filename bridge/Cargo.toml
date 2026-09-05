@@ -1,0 +1,70 @@
+# apkaudio-nmos-bridge — the DataBus, as an NMOS node.
+#
+# THE ONE APK.audio COMPONENT IN THIS FOLDER, AND THAT IS DELIBERATE.
+# docker-compose.yml beside this crate opens by saying nothing here is an
+# APK.audio component: a registry, a mock node and the AMWA conformance suite
+# are the SPECIFICATION's furniture, and grouping them with our own containers
+# is what makes a reader take the mock node for a device we ship. This crate is
+# the exception and it is named like one — `apkaudio-` prefix, `APK-NMOS-Bridge`
+# container, `APK:audio:` on every label it writes. It lives here because what it
+# is ABOUT is NMOS, and it needs the registry three lines away from it.
+#
+# A WORKSPACE OF ITS OWN. The empty `[workspace]` table below is not decoration.
+# Cargo walks up from a manifest looking for a workspace root, and this crate
+# sits under `APK:DOCKERS/`, which is one directory away from a tree of 25
+# crates. Declaring the root here means a workspace appearing above this folder
+# later cannot silently adopt it — the failure that BLOCKED-PLAN-340.01 records
+# is the same class, a manifest whose resolution depends on what is above it.
+#
+# NO PATH DEPENDENCIES, AND THAT COSTS SOMETHING. `apkaudio-contracts` holds a
+# generated `DeviceRecord` and the broker-credential policy, and the house style
+# (`APK:DOCKERS/APK:BareMetal/Cargo.toml`, signal 1) says a Generation-B crate
+# depends on it. This one cannot: the Dockerfile beside it builds with
+# `context: .` — because a bind mount whose source crosses a colon is refused by
+# this engine — and a path dependency reaching out of the context does not get
+# uploaded. So the two things borrowed from contracts are restated here instead
+# of imported, each naming its twin:
+#
+#   src/element.rs   the DeviceRecord fields this bridge reads, as a PERMISSIVE
+#                    mirror. Twin: contracts/rust/src/gen/device_record.rs.
+#   src/config.rs    APK_MQTT_USERNAME / APK_MQTT_PASSWORD.
+#                    Twin: contracts/rust/src/broker_auth.rs.
+#
+# Restating a contract is a fork, and a fork is a thing that drifts. Both sites
+# say so in their own headers, and both are permissive readers rather than
+# validators — a bridge that refuses a bus document because a field it does not
+# use moved is a bridge that goes dark for somebody else's edit.
+
+[package]
+name = "apkaudio-nmos-bridge"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "nmos-bridge"
+path = "src/main.rs"
+
+[dependencies]
+# The bus. Blocking client, one thread: there is no async runtime here to
+# borrow and the whole program is one loop over one connection.
+rumqttc = "0.24"
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# The registry, over HTTP. `ureq` rather than `reqwest` for the reason
+# `apkaudio-nmos-control` already gives one directory over: every caller is a
+# blocking thread and a handful of POSTs does not justify pulling tokio in.
+ureq = { version = "2.12", features = ["json"] }
+
+# v5, NOT v4. Every id this bridge writes is derived from the element's bus
+# identity, so a restart re-registers the SAME resources instead of a second
+# copy of every device. See src/ids.rs — that property is the whole reason the
+# dependency is here, and `v4` would quietly destroy it.
+uuid = { version = "1", features = ["v5"] }
+
+# config.ini, in the house dialect. Same crate the orchestrator parses the
+# ComProtocols inis with.
+rust-ini = "0.21"
+
+[workspace]

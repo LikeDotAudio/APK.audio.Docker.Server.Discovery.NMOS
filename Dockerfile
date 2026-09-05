@@ -88,3 +88,45 @@ COPY ["conf/UserConfig.py", "/home/nmos-testing/nmostesting/UserConfig.py"]
 FROM nginx:alpine AS sandbox
 
 COPY ["sandbox/", "/usr/share/nginx/html/"]
+
+# ---------------------------------------------------------------------------
+# 4. The bridge — the one APK.audio component in this stack.
+#
+# TWO STAGES, because a Rust toolchain is 1.3 GB and the thing it produces is
+# one static-ish binary. The runtime carries the binary, `config.ini`, and curl
+# for the healthcheck, and nothing else.
+#
+# NOT PINNED BY DIGEST, unlike the two images above, and the difference is
+# deliberate rather than an oversight. A digest is pinned there because those
+# images ARE the measurement — `latest` on a conformance suite means the gate's
+# meaning changes without a commit. A compiler is not a measurement; it is a
+# tool, and a version tag is the right grain for one. The crate versions, which
+# ARE the thing being built, are pinned in `bridge/Cargo.toml`.
+#
+# `--locked` IS USED, AND THE LOCK IS COMMITTED. This is a binary, not a
+# library: what ships is the resolved dependency graph, so the graph is a
+# tracked file and the build refuses to move it. Without the flag, a `cargo
+# build` inside an image reachable from the network can quietly resolve a
+# different patch version than the one this bench tested, and the image and the
+# checkout stop being the same program. The sibling workspace next door commits
+# its lock for the same reason.
+# ---------------------------------------------------------------------------
+FROM rust:1.94-slim-bookworm AS bridge-build
+WORKDIR /build
+# The manifest and the lock first. They are what change least, so a source edit
+# re-uses the dependency layer instead of resolving the tree again.
+COPY ["bridge/Cargo.toml", "/build/Cargo.toml"]
+COPY ["bridge/Cargo.lock", "/build/Cargo.lock"]
+COPY ["bridge/src", "/build/src"]
+RUN cargo build --release --locked
+
+FROM debian:bookworm-slim AS bridge
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=bridge-build /build/target/release/nmos-bridge /usr/local/bin/nmos-bridge
+# WORKDIR is where `Config::load` starts walking up from, so the ini has to be
+# in it or beside it. See `find_ini` in src/config.rs for why it walks at all.
+WORKDIR /app
+COPY ["bridge/config.ini", "/app/config.ini"]
+ENTRYPOINT ["/usr/local/bin/nmos-bridge"]

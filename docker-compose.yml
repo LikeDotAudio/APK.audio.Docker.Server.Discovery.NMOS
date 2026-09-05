@@ -1,12 +1,21 @@
 # Server:Discovery:NMOS -- the NMOS bench. Every NMOS agent, in one stack.
 #
-# NOTHING HERE IS AN APK.audio COMPONENT, and the naming says so. The other four
-# stacks under APK:DOCKERS/ share the compose project `apk-audio` so they clump
-# as one group in `docker ps` and in Docker Desktop; this one is `nmos`, on its
-# own, because a registry, a mock node and the AMWA conformance suite are the
-# SPECIFICATION's furniture -- they would still be here if this repository were
-# about something else. Grouping them with the ecosystem's own containers is
-# what makes a reader take the mock node for a device we ship.
+# FOUR OF THESE FIVE SERVICES ARE NOT APK.audio COMPONENTS, and the naming says
+# so. The other four stacks under APK:DOCKERS/ share the compose project
+# `apk-audio` so they clump as one group in `docker ps` and in Docker Desktop;
+# this one is `nmos`, on its own, because a registry, a mock node and the AMWA
+# conformance suite are the SPECIFICATION's furniture -- they would still be
+# here if this repository were about something else. Grouping them with the
+# ecosystem's own containers is what makes a reader take the mock node for a
+# device we ship.
+#
+# THE FIFTH IS OURS, and it is named so the sentence above stays readable:
+# `nmos-bridge` / `APK-NMOS-Bridge`, an `apkaudio-` image, `APK:audio:` on
+# every label it writes. It publishes the DataBus into this registry as one
+# NMOS Device per element on the bench. It lives in this stack rather than
+# beside the other agents because what it is ABOUT is NMOS and it needs the
+# registry on the same network; the `NMOS-` / `APK-` prefix split is what keeps
+# the two kinds of thing apart in `docker ps`. See its own block below.
 #
 #     docker compose -f 'APK:DOCKERS/Server:Discovery:NMOS/docker-compose.yml' up -d --build
 #     ./.apk.scripts/check.sh nmos
@@ -177,6 +186,68 @@ services:
       timeout: 5s
       retries: 3
       start_period: 5s
+
+  # 5. The bridge — THE ONE SERVICE HERE THAT IS OURS.
+  #
+  # Read the header of this file again before touching this block. The other
+  # four are the specification's furniture and are named so a reader cannot
+  # mistake them for devices we ship. This one IS a device we ship, and the
+  # naming says THAT: `APK-NMOS-Bridge` rather than `NMOS-…`, an
+  # `apkaudio-` image, and `APK:audio:` on every label it writes into the
+  # registry. It sits in this stack because what it is about is NMOS and it
+  # needs the registry on the same network.
+  #
+  # WHAT IT DOES: subscribes to the DataBus, and registers one NMOS Device per
+  # element the bus carries traffic about — a Sender for a thing that puts
+  # something out, a Receiver for a thing that takes something in. See
+  # `bridge/src/element.rs` for how direction is decided, and why an agent is
+  # not a device.
+  #
+  # THE BROKER IS NOT IN THIS STACK, and `docker-compose.yml`'s header says why
+  # a fourth mosquitto is not available here. `host.docker.internal` plus
+  # `extra_hosts` is how the sibling `Docker:Management` stack reaches the
+  # broker on the host, and this is the same arrangement rather than a second
+  # answer to the same question.
+  nmos-bridge:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: bridge
+    image: apkaudio-nmos-bridge:local
+    container_name: APK-NMOS-Bridge
+    restart: unless-stopped
+    depends_on:
+      nmos-registry:
+        condition: service_healthy
+    environment:
+      # config.ini is IN the image (see the header) — every value that differs
+      # between a checkout and a container comes through here instead, which is
+      # the precedence src/config.rs documents.
+      MQTT_HOST: "${MQTT_HOST:-host.docker.internal}"
+      APK_NMOS_REGISTRY_HOST: nmos-registry
+      # Bind everywhere, advertise the service name. The two differ inside a
+      # container and conflating them is how a node registers an `href` that
+      # resolves to the container's own loopback. `nmos-bridge` is the name the
+      # AMWA testing tool — which is ON this network and is the only automated
+      # reader of that href — resolves; a person on the host reaches the same
+      # API through the published port below.
+      APK_NMOS_NODE_BIND_HOST: "0.0.0.0"
+      APK_NMOS_NODE_HOST: nmos-bridge
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      # LOOPBACK — see the header. Read-only, and still loopback: this API
+      # names every device on the bench and where on the bus to find it.
+      - "127.0.0.1:3218:3218"
+    healthcheck:
+      # `/self`, not the port. A listening socket proves the process started;
+      # this proves the node can answer the read a controller following the
+      # registry's `href` will actually make.
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:3218/x-nmos/node/v1.3/self"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
 
 # ONE NETWORK, AND IT IS NOT THE DEFAULT BRIDGE. The testing tool starts mock
 # services on the same ports the real ones use; an isolated network is what
