@@ -100,7 +100,7 @@ impl Config {
                 eprintln!("   ⚠️  [bridge] {} could not be parsed; using defaults", path.display());
             }
         }
-        config.apply_env();
+        config.apply_environment();
         config
     }
 
@@ -146,27 +146,27 @@ impl Config {
         }
     }
 
-    fn apply_env(&mut self) {
+    fn apply_environment(&mut self) {
         // Both spellings — see the module header.
-        if let Some(v) = first_env(&["MQTT_HOST", "APK_MQTT_HOST"]) {
+        if let Some(v) = first_environment(&["MQTT_HOST", "APK_MQTT_HOST"]) {
             self.broker_host = v;
         }
-        if let Some(v) = first_env(&["MQTT_PORT", "APK_MQTT_PORT"]).and_then(|v| v.parse().ok()) {
+        if let Some(v) = first_environment(&["MQTT_PORT", "APK_MQTT_PORT"]).and_then(|v| v.parse().ok()) {
             self.broker_port = v;
         }
-        if let Some(v) = first_env(&["APK_NMOS_REGISTRY_HOST"]) {
+        if let Some(v) = first_environment(&["APK_NMOS_REGISTRY_HOST"]) {
             self.registry_host = v;
         }
-        if let Some(v) = first_env(&["APK_NMOS_REGISTRY_PORT"]).and_then(|v| v.parse().ok()) {
+        if let Some(v) = first_environment(&["APK_NMOS_REGISTRY_PORT"]).and_then(|v| v.parse().ok()) {
             self.registry_port = v;
         }
-        if let Some(v) = first_env(&["APK_NMOS_NODE_BIND_HOST"]) {
+        if let Some(v) = first_environment(&["APK_NMOS_NODE_BIND_HOST"]) {
             self.node_bind_host = v;
         }
-        if let Some(v) = first_env(&["APK_NMOS_NODE_HOST"]) {
+        if let Some(v) = first_environment(&["APK_NMOS_NODE_HOST"]) {
             self.node_advertise_host = v;
         }
-        if let Some(v) = first_env(&["APK_NMOS_NODE_PORT"]).and_then(|v| v.parse().ok()) {
+        if let Some(v) = first_environment(&["APK_NMOS_NODE_PORT"]).and_then(|v| v.parse().ok()) {
             self.node_port = v;
         }
     }
@@ -195,7 +195,7 @@ impl Config {
     }
 }
 
-fn first_env(names: &[&str]) -> Option<String> {
+fn first_environment(names: &[&str]) -> Option<String> {
     names
         .iter()
         .find_map(|name| env::var(name).ok())
@@ -212,15 +212,15 @@ fn first_env(names: &[&str]) -> Option<String> {
 /// that CLAUDE.md section 5 attributes three production outages to.
 fn find_ini() -> Option<PathBuf> {
     const CANDIDATES: [&str; 2] = ["config.ini", "bridge/config.ini"];
-    let mut dir = env::current_dir().ok()?;
+    let mut directory = env::current_dir().ok()?;
     loop {
         for suffix in CANDIDATES {
-            let candidate = dir.join(suffix);
+            let candidate = directory.join(suffix);
             if candidate.is_file() {
                 return Some(candidate);
             }
         }
-        if !dir.pop() {
+        if !directory.pop() {
             return None;
         }
     }
@@ -271,7 +271,7 @@ mod tests {
         // The precedence rule, asserted rather than described. The env is
         // process-global, so this test sets and clears its own variable.
         unsafe { env::set_var("APK_NMOS_NODE_PORT", "4321") };
-        c.apply_env();
+        c.apply_environment();
         unsafe { env::remove_var("APK_NMOS_NODE_PORT") };
         assert_eq!(c.node_port, 4321);
     }
