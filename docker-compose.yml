@@ -203,6 +203,18 @@ services:
   # `bridge/src/element.rs` for how direction is decided, and why an agent is
   # not a device.
   #
+  # AND IT STAYS IN THIS FILE. "Ours lives inside a stack of the specification's
+  # furniture" was asked as a defect (PLAN-428.01) and answered NO on
+  # 2026-09-07: the seam it proposed is ownership, the seam anybody wants is
+  # optionality, and `nmos-registry` sits on opposite sides of the two. Its
+  # `depends_on` above is the only enforced dependency on the whole bench and
+  # compose cannot express one across files; the split would trade it for an
+  # `external:` network the bridge could not start without. The ruling, with the
+  # measurements, is in the Server:Discovery:NMOS verdict in
+  # `Docker:Management/docker scripts/_common.sh`. What IS optional here is
+  # `nmos-testing` -- 732 MB of the stack's 1,087 -- and the instrument for that
+  # is a `profiles:` key, not a sixth compose file. PLAN-948.01.
+  #
   # THE BROKER IS NOT IN THIS STACK, and `docker-compose.yml`'s header says why
   # a fourth mosquitto is not available here. `host.docker.internal` plus
   # `extra_hosts` is how the sibling `Docker:Management` stack reaches the
