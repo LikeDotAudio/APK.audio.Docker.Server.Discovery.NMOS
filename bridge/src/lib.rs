@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The parts two binaries share: NMOS identity, IS-04 rendering, the
 //! Registration client, and a read-only Node API.
 //!

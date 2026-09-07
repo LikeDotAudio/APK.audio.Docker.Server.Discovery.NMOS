@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Every NMOS id this bridge writes, derived from the thing it names.
 //!
 //! # Why not v4

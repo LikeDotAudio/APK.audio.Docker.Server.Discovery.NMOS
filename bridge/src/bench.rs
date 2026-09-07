@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The drawn bench, read as devices and pins.
 //!
 //! `Simulation/Bench.json` is written by `.apk.scripts/build_simulation_model.py`

@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The IS-04 Registration API, from the client side.
 //!
 //! `apkaudio-nmos-control` one directory over speaks Query and Connection; it

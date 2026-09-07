@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! Where the broker is, where the registry is, and who this process is to both.
 //!
 //! # Three sources, one order, and it is stated rather than implied

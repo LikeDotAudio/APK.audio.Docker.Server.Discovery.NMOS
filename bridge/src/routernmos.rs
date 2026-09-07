@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The HP 3235's ports, written as IS-04 resources.
 //!
 //! `benchnmos.rs` turns a drawn BOX into resources; this turns a routed PORT

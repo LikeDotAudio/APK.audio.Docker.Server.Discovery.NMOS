@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 """The five steps of testSchema.md, each one asserting rather than printing.
 
     python3 'APK:DOCKERS/Server:Discovery:NMOS/nmos_rig.py'

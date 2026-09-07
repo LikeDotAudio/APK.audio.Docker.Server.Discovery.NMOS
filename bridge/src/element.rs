@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! What is on the bus, read as a thing rather than as a topic.
 //!
 //! An **element** is one addressable thing the DataBus carries traffic about:

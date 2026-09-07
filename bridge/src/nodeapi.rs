@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The IS-04 Node API — read-only, and the reason the registration is not a lie.
 //!
 //! # Why this exists at all

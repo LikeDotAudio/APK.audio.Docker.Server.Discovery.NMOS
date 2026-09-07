@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! `nmos-simulation` — the drawn bench, published as an NMOS node.
 //!
 //! ```text

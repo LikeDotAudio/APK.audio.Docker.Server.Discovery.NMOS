@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! `nmos-router` — the HP 3235's ports, as an IS-04 node.
 //!
 //!     cargo run --bin nmos-router -- --plan > plan.json

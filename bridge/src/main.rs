@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! `nmos-bridge` — the APK.audio DataBus, published as an NMOS node.
 //!
 //! ```text

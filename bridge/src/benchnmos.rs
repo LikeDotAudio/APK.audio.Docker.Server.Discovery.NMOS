@@ -1,3 +1,4 @@
+// Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 //! The drawn bench, written as IS-04 resources.
 //!
 //! `nmos.rs` is the same wall one sheet over: it turns an ELEMENT into
