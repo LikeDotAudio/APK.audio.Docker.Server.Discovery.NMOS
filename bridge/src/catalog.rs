@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! What the bridge currently believes is on the bus, and when that belief changed.
 //!
 //! One `BTreeMap` and three rules. The rules are the whole of it:

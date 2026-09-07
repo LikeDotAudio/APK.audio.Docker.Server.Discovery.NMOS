@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! The HP 3235's ports, written as IS-04 resources.
 //!
 //! `benchnmos.rs` turns a drawn BOX into resources; this turns a routed PORT

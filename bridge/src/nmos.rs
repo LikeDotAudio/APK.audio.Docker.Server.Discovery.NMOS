@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! An element, written as IS-04 resources.
 //!
 //! This is the only module that knows the NMOS data model, and the only one

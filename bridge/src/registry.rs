@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! The IS-04 Registration API, from the client side.
 //!
 //! `apkaudio-nmos-control` one directory over speaks Query and Connection; it

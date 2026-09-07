@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+# MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 """Assert that a paged read of the Query API returns the same total at every page size.
 
     python3 "APK:DOCKERS/Server:Discovery:NMOS/paging_audit.py"

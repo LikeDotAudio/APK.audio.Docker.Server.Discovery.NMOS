@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+# MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 """One question, asked over HTTP: is there an NMOS registry there, and what is in it?
 
     python3 'APK:DOCKERS/Server:Discovery:NMOS/nmos_tester.py'

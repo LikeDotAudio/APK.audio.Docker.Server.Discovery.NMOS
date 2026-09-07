@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! The HP 3235's port map, read from `Cards.json`.
 //!
 //! `bench.rs` is the same wall one sheet over: it turns a drawing into boxes and

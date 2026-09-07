@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Where the broker is, where the registry is, and who this process is to both.
 //!
 //! # Three sources, one order, and it is stated rather than implied

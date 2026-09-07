@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! The drawn bench, written as IS-04 resources.
 //!
 //! `nmos.rs` is the same wall one sheet over: it turns an ELEMENT into

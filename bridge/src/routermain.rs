@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! `nmos-router` — the HP 3235's ports, as an IS-04 node.
 //!
 //!     cargo run --bin nmos-router -- --plan > plan.json

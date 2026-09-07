@@ -1,4 +1,5 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+// MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! Where the registry is, which sheet is announced, and on what port it answers.
 //!
 //! # A second section, not a second file
