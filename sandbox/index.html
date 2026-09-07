@@ -19,10 +19,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>🎛️ NMOS Bench</title>
 <style>
+  /* THE TONES ARE NOT THIS PAGE'S TO PICK. `--good` and `--bad` are the hexes of
+     `APK:DOCKERS/APK:BareMetal/contracts/tokens/state.json`, hex for hex; this
+     page says nothing amber, so it declares no `--warn`. It is ruled
+     PALETTE_NOT_STATE in `check_state_words.py` -- a bench sandbox is not a
+     liveness renderer -- but it still shipped a fourth green (`#3fb950`, 10.35 dE
+     from the token's). PLAN-627.01. Change these only when the token changes. */
   :root {
     --bg: #0d1117; --panel: #161b22; --line: #30363d;
     --ink: #c9d1d9; --dim: #8b949e; --white: #ffffff;
-    --accent: #58a6ff; --good: #3fb950; --bad: #f85149;
+    --accent: #58a6ff; --good: #2ea043; --bad: #f85149;
   }
   * { box-sizing: border-box; }
   body {
