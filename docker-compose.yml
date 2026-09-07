@@ -272,6 +272,71 @@ services:
       retries: 6
       start_period: 10s
 
+  # 6. The controller under test — THE SECOND SERVICE HERE THAT IS OURS.
+  #
+  # `apkaudio-nmos-control`'s Testing Façade, standing still so the AMWA
+  # `IS-04-04` Controller suite can drive it. The other Controller suites in the
+  # tool have the same shape, so this is the socket every one of them plugs into
+  # rather than a fixture for one test.
+  #
+  # THE SUITE READS A CONTROLLER, NOT AN API, and that is why this service is
+  # different in kind from the other five. `IS-04-01` grades `nmos-registry` by
+  # calling it. `IS-04-04` grades a controller by BEING CALLED BY IT — it stands
+  # up its own mock registry and its own mock node for the run, POSTs questions
+  # at this façade and grades the answers. So the device under test here is a
+  # client, and a client has to be somewhere the suite can reach.
+  #
+  # AND THAT PLACE IS THIS NETWORK, WHICH IS A MEASUREMENT AND NOT A PREFERENCE.
+  # On 2026-09-07 a listener on the HOST at 0.0.0.0:5099 was curl'd from inside
+  # `NMOS-Testing` at the `nmos` gateway 172.18.0.1 and timed out — curl exit
+  # 28; this bench's firewall drops bridge→host. A host-side façade therefore
+  # needs a `--network host` suite run, which collides with the 5000/5001 the
+  # `nmos-testing` service above already holds, which needs `CONFIG.PORT_BASE`
+  # relocated, which needs a second `UserConfig.py` in a second image. In here
+  # it needs none of that, and the suite's per-run mock registry — whose port is
+  # deliberately NOT published, see `nmos-testing` above — is reachable by the
+  # same service-name route in the other direction. PLAN-974.01 step 1.
+  #
+  # NOTHING IS PUBLISHED, AND THAT IS THE POINT OF THE ARRANGEMENT. Every other
+  # service here publishes on 127.0.0.1 because a person or a host-side script
+  # reads it. Nobody reads this one: it exists for the duration of a conformance
+  # run, answering a suite that is already on this network. Publishing 5001 for
+  # it would also collide with `nmos-testing`'s own published 5001 on the host.
+  #
+  # IT IS BUILT FROM THE REPO ROOT, unlike the four above. The crate is a member
+  # of the `APK:BareMetal` cargo workspace and reaches `apkaudio-contracts`
+  # through a relative path dependency, so the context has to contain both.
+  # `Dockerfile.facade` beside this file carries that whole argument.
+  #
+  # RESTART: no. The other five are `unless-stopped` because they are the bench.
+  # This one answers questions during a run and has nothing to do between runs;
+  # it is still started with the stack so `check.sh is0404` needs no setup step,
+  # but a crash here should stay visible rather than being papered over by a
+  # supervisor. `on-failure` would hide exactly the fault the lane exists to
+  # report — a façade that answered nothing at all.
+  nmos-facade:
+    build:
+      context: "../.."                                        # the repo root — the workspace is not in this folder
+      dockerfile: "APK:DOCKERS/Server:Discovery:NMOS/Dockerfile.facade"
+    image: apkaudio-nmos-facade:local
+    container_name: APK-NMOS-Facade
+    restart: "no"
+    depends_on:
+      nmos-testing:
+        condition: service_healthy
+    healthcheck:
+      # A GET, AND IT IS EXPECTED TO BE REFUSED. `facade::route` answers 405 to
+      # anything that is not the POST the suite makes, so `curl --fail` — which
+      # every other healthcheck in this file uses — would read a correctly
+      # running façade as unhealthy. What is being proved here is that something
+      # accepted the connection and routed, which is exactly what a 405 with a
+      # body proves; a dead process gives curl exit 7 instead.
+      test: ["CMD", "curl", "--silent", "--output", "/dev/null", "http://localhost:5001/"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
 # ONE NETWORK, AND IT IS NOT THE DEFAULT BRIDGE. The testing tool starts mock
 # services on the same ports the real ones use; an isolated network is what
 # keeps its mock registry from being reachable as `nmos-registry` by anything
