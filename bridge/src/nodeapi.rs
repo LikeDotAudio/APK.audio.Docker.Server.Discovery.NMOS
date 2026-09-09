@@ -55,6 +55,7 @@ pub struct Snapshot {
     pub flows: BTreeMap<String, Value>,
     pub senders: BTreeMap<String, Value>,
     pub receivers: BTreeMap<String, Value>,
+    pub bus_connected: bool,
 }
 
 impl Snapshot {
@@ -129,6 +130,16 @@ pub fn route(path: &str, snapshot: &Snapshot) -> (u16, Value) {
     }
     if rest == "self" {
         return (200, snapshot.node.clone());
+    }
+    if rest == "x-manifest" || path.trim_end_matches('/') == "/x-manifest" {
+        return (
+            if snapshot.bus_connected { 200 } else { 503 },
+            json!({
+                "bus": {
+                    "connected": snapshot.bus_connected
+                }
+            })
+        );
     }
 
     let (name, id) = match rest.split_once('/') {

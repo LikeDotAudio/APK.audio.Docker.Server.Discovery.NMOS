@@ -325,6 +325,9 @@ fn main() {
     for notification in connection.iter() {
         match notification {
             Ok(rumqttc::Event::Incoming(rumqttc::Packet::ConnAck(_))) => {
+                if let Ok(mut snapshot) = bridge.snapshot.write() {
+                    snapshot.bus_connected = true;
+                }
                 // Subscriptions do not survive a reconnect, so they are made
                 // HERE rather than once at start-up. A bridge that subscribed
                 // only on the first connect goes silent after the broker
@@ -353,6 +356,9 @@ fn main() {
             }
             Ok(_) => {}
             Err(e) => {
+                if let Ok(mut snapshot) = bridge.snapshot.write() {
+                    snapshot.bus_connected = false;
+                }
                 // rumqttc's own loop reconnects; this is the report, and it is
                 // rate-limited by the client's backoff rather than by a sleep
                 // here. A refused connection on a bench with no broker is the

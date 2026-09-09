@@ -263,10 +263,10 @@ services:
       # names every device on the bench and where on the bus to find it.
       - "127.0.0.1:3218:3218"
     healthcheck:
-      # `/self`, not the port. A listening socket proves the process started;
-      # this proves the node can answer the read a controller following the
-      # registry's `href` will actually make.
-      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:3218/x-nmos/node/v1.3/self"]
+      # `/x-manifest`, not `/self`. `/self` proves the Node API started;
+      # `/x-manifest` asserts bus connectivity (connected: true) so a bridge
+      # disconnected from the DataBus reports UNHEALTHY rather than healthy with [].
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:3218/x-manifest"]
       interval: 15s
       timeout: 5s
       retries: 6
