@@ -34,6 +34,31 @@ from . import Config as CONFIG
 # the mock registry it starts for its own Node tests as readily as ours -- a
 # suite that grades a registry it also created grades itself. Naming the Query
 # API explicitly is what makes the target unambiguous.
+#
+# WHICH SUITES THAT ARGUMENT IS ABOUT, WHICH IS NOT ALL OF THEM. It is about
+# the REGISTRY-FACING suites -- IS-04-01 and its siblings, where the subject is
+# `nmos-registry` and a mock the tool started itself is a wrong answer. For
+# `IS-04-04`, the Controller suite, the subject is a CONTROLLER and the registry
+# the tool creates IS the thing it is supposed to be found: `test_01`
+# (*"Ensure NCuT uses unicast DNS-SD to find registry"*) stands up its own DNS
+# server on PORT_BASE + 100 and passes when the controller queries it. So the
+# argument above does not carry there -- and this one line settles both, which
+# is why `test_01` reads `Test Disabled` and `is0404.baseline.json` records it
+# as such.
+#
+# SEPARATING THEM IS NOT SOMETHING THIS FILE CAN DO. `Config.py` does
+# `from . import UserConfig` once, into one process-wide `CONFIG`, and
+# `is0404.py` drives the suite through that same container's `POST /api` -- so
+# there is no per-suite hook here to hang an override on. It needs a second
+# testing container with its own `UserConfig`, and that is a compose change with
+# a live run behind it. PLAN-975.01 step 1, still open, and recorded here rather
+# than left as the absence of a comment.
+#
+# The other two thirds of that plan have landed and are NOT waiting on this:
+# `Protocol/Protocol-nmos/src/unicast.rs` is the PTR/SRV/TXT walk against a
+# named resolver, with its own tests, and its header records both the decision
+# about which crate owns it and the precedence rule -- an explicitly supplied
+# Query API URL always wins, discovery is a fallback and never an override.
 CONFIG.ENABLE_DNS_SD = False
 
 # Service name, not 127.0.0.1: this runs INSIDE the compose network, where the
