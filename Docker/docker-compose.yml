@@ -211,7 +211,7 @@ services:
   # compose cannot express one across files; the split would trade it for an
   # `external:` network the bridge could not start without. The ruling, with the
   # measurements, is in the Server:Discovery:NMOS verdict in
-  # `Docker:Management/docker scripts/_common.sh`. What IS optional here is
+  # `Docker:Management/SRC/docker scripts/_common.sh`. What IS optional here is
   # `nmos-testing` -- 732 MB of the stack's 1,087 -- and the instrument for that
   # is a `profiles:` key, not a sixth compose file. PLAN-948.01.
   #
