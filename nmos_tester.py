@@ -6,7 +6,7 @@
     python3 'APK:DOCKERS/Server:Discovery:NMOS/nmos_tester.py'
     python3 '…/nmos_tester.py' --registry http://10.0.0.9:3211 --path /x-nmos/query/v1.3/nodes
 
-Moved here from `APK:Documentation/230_Standards and Protocols/Protocols/nmos/`
+Moved here from `APK:Documentation/230_📐📡🤝 Standards and Protocols/Protocols/nmos/`
 with the four runner scripts it sat beside, and rewritten on the way. The old
 version read its address out of `_proto_util.config("nmos")`, which resolves
 `APK_BareMetal/backend/ComProtocols/apkaudio-nmos/config.ini` relative to the

@@ -30,7 +30,7 @@
 # settings.
 #
 # WHAT THIS STACK IS FOR. Five runner scripts under
-# `APK:Documentation/230_Standards and Protocols/Protocols/nmos/` built a C++
+# `APK:Documentation/230_📐📡🤝 Standards and Protocols/Protocols/nmos/` built a C++
 # source tree called `nmos-cpp-master/` that has never been in this repository:
 # `git ls-files` matched zero paths containing `nmos-cpp`, so all five failed
 # after their dependency check on a directory that was not there, while three
