@@ -30,7 +30,7 @@
 //! # Two spellings of the broker host, and neither is new
 //!
 //! `MQTT_HOST` is what the orchestrator's compose sets; `APK_MQTT_HOST` is what
-//! the heartbeat's does. `Docker:Management/manager/bus.py` reads both and says
+//! the heartbeat's does. `DockTor/manager/bus.py` reads both and says
 //! the same thing at its line 48. Reading one of them is how a container comes
 //! up pointed at loopback inside its own namespace.
 

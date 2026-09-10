@@ -231,14 +231,14 @@ services:
   # compose cannot express one across files; the split would trade it for an
   # `external:` network the bridge could not start without. The ruling, with the
   # measurements, is in the Server:Discovery:NMOS verdict in
-  # `Docker:Management/SRC/docker scripts/_common.sh`. What IS optional here is
+  # `DockTor/SRC/docker scripts/_common.sh`. What IS optional here is
   # `nmos-testing` -- 732 MB of the stack's 1,087 -- and the instrument for that
   # is a `profiles:` key, not a sixth compose file. That key is now on it, and
   # on the facade that depends on it; see the block above. PLAN-948.01.
   #
   # THE BROKER IS NOT IN THIS STACK, and `docker-compose.yml`'s header says why
   # a fourth mosquitto is not available here. `host.docker.internal` plus
-  # `extra_hosts` is how the sibling `Docker:Management` stack reaches the
+  # `extra_hosts` is how the sibling `DockTor` stack reaches the
   # broker on the host, and this is the same arrangement rather than a second
   # answer to the same question.
   nmos-bridge:
@@ -259,7 +259,7 @@ services:
       # THE VARIABLE IS THIS STACK'S OWN, and the name is the fix rather than a
       # style choice — the same fix APK:BareMetal took on 2026-09-05 for the
       # same collision, arriving here from the other side. `MQTT_HOST` is what
-      # `Docker:Management`'s compose sets, and it defaults it to `127.0.0.1`
+      # `DockTor`'s compose sets, and it defaults it to `127.0.0.1`
       # because that stack's manager is on the host network, where 127.0.0.1
       # IS the broker. This bridge is on the `nmos` bridge network, where
       # 127.0.0.1 is its own empty loopback — so a shell that had brought the
