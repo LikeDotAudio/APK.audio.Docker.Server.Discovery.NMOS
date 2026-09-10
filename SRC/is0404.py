@@ -6,7 +6,13 @@
     python3 'APK:DOCKERS/Server:Discovery:NMOS/SRC/is0404.py'
     python3 'APK:DOCKERS/Server:Discovery:NMOS/SRC/is0404.py' --up
     python3 'APK:DOCKERS/Server:Discovery:NMOS/SRC/is0404.py' --set-baseline
-    ./.apk.scripts/check.sh is0404
+
+THIS FILE IS THE GATE AND THERE IS NOTHING ABOVE IT. It was written to be driven
+by a lane in the shell gate runner that this repository used to carry; that
+runner was deleted on purpose in `2240c51e5` and is not coming back. So the
+ratchet below -- baseline in, exit 1 on a `Pass` that stopped passing -- is the
+whole of what PLAN-974.01 step 4 asked for, and this script's own exit status is
+what any runner reads.
 
 WHAT THIS OWNS: the four things that had to be known to run this suite and were
 written down in no file. PLAN-319.01 took its first `IS-04-04` number by hand,
@@ -65,7 +71,13 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-COMPOSE = HERE / "docker-compose.yml"
+# `../Docker/`, NOT beside this file. Every stack under APK:DOCKERS/ was split
+# into `SRC/` and `Docker/` on 2026-09-10 (`2240c51e5`) and this line was not
+# carried across, so `--up` resolved a compose file that is one directory over
+# and `docker compose -f` failed on a path that does not exist. The string in
+# `UP` below was corrected in that commit and this one was not, which is why the
+# two disagreed. PLAN-974.01.
+COMPOSE = HERE.parent / "Docker" / "docker-compose.yml"
 BASELINE = HERE / "is0404.baseline.json"
 
 SUITE = "IS-04-04"
@@ -244,7 +256,7 @@ def main():
     if args.set_baseline:
         BASELINE.write_text(json.dumps({
             "_comment": [
-                "The floor for ./.apk.scripts/check.sh is0404.",
+                "The floor for is0404.py, which is its own gate.",
                 "A Pass that stops passing fails the lane. Anything else is",
                 "reported and does not gate -- PLAN-316.01 rules that a",
                 "conformance ceiling set at zero is a lane nobody can turn",

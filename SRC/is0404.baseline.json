@@ -1,6 +1,6 @@
 {
   "_comment": [
-    "The floor for ./.apk.scripts/check.sh is0404.",
+    "The floor for is0404.py, which is its own gate.",
     "A Pass that stops passing fails the lane. Anything else is",
     "reported and does not gate -- PLAN-316.01 rules that a",
     "conformance ceiling set at zero is a lane nobody can turn",
