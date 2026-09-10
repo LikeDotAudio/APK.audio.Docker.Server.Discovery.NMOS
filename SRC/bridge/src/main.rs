@@ -3,7 +3,7 @@
 //! `nmos-bridge` — the APK.audio DataBus, published as an NMOS node.
 //!
 //! ```text
-//!   cargo run --manifest-path 'APK:DOCKERS/Server:Discovery:NMOS/bridge/Cargo.toml'
+//!   cargo run --manifest-path 'APK:DOCKERS/Server:Discovery:NMOS/SRC/bridge/Cargo.toml'
 //!   cargo run --manifest-path '…/bridge/Cargo.toml' -- --dry-run --for 10
 //!   ./.apk.scripts/check.sh nmos-bridge
 //! ```

@@ -17,7 +17,7 @@
 # registry on the same network; the `NMOS-` / `APK-` prefix split is what keeps
 # the two kinds of thing apart in `docker ps`. See its own block below.
 #
-#     docker compose -f 'APK:DOCKERS/Server:Discovery:NMOS/docker-compose.yml' up -d --build
+#     docker compose -f 'APK:DOCKERS/Server:Discovery:NMOS/Docker/docker-compose.yml' up -d --build
 #     ./.apk.scripts/check.sh nmos
 #     xdg-open http://127.0.0.1:3208/            # the sandbox dashboard
 #
@@ -70,8 +70,8 @@ services:
   # because there the value is load-bearing.
   nmos-registry:
     build:
-      context: .
-      dockerfile: Dockerfile
+      context: ../SRC
+      dockerfile: ../Docker/Dockerfile
       target: nmos-cpp
     image: nmos-cpp:local
     container_name: NMOS-Registry
@@ -98,8 +98,8 @@ services:
   # five senders and five receivers that register themselves and then heartbeat.
   nmos-node:
     build:
-      context: .
-      dockerfile: Dockerfile
+      context: ../SRC
+      dockerfile: ../Docker/Dockerfile
       target: nmos-cpp
     image: nmos-cpp:local
     container_name: NMOS-Node
@@ -133,8 +133,8 @@ services:
   # to be a green lane against a stated version of the rules.
   nmos-testing:
     build:
-      context: .
-      dockerfile: Dockerfile
+      context: ../SRC
+      dockerfile: ../Docker/Dockerfile
       target: nmos-testing
     image: nmos-testing:local
     container_name: NMOS-Testing
@@ -172,8 +172,8 @@ services:
   # 127.0.0.1 ones -- not the service names the containers use.
   nmos-sandbox:
     build:
-      context: .
-      dockerfile: Dockerfile
+      context: ../SRC
+      dockerfile: ../Docker/Dockerfile
       target: sandbox
     image: nmos-sandbox:local
     container_name: NMOS-Sandbox
@@ -222,8 +222,8 @@ services:
   # answer to the same question.
   nmos-bridge:
     build:
-      context: .
-      dockerfile: Dockerfile
+      context: ../SRC
+      dockerfile: ../Docker/Dockerfile
       target: bridge
     image: apkaudio-nmos-bridge:local
     container_name: APK-NMOS-Bridge
@@ -316,8 +316,8 @@ services:
   # report — a façade that answered nothing at all.
   nmos-facade:
     build:
-      context: "../.."                                        # the repo root — the workspace is not in this folder
-      dockerfile: "APK:DOCKERS/Server:Discovery:NMOS/Dockerfile.facade"
+      context: "../../.."                                        # the repo root — the workspace is not in this folder
+      dockerfile: "APK:DOCKERS/Server:Discovery:NMOS/Docker/Dockerfile.facade"
     image: apkaudio-nmos-facade:local
     container_name: APK-NMOS-Facade
     restart: "no"

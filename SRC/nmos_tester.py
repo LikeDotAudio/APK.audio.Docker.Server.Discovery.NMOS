@@ -3,7 +3,7 @@
 # MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 """One question, asked over HTTP: is there an NMOS registry there, and what is in it?
 
-    python3 'APK:DOCKERS/Server:Discovery:NMOS/nmos_tester.py'
+    python3 'APK:DOCKERS/Server:Discovery:NMOS/SRC/nmos_tester.py'
     python3 '…/nmos_tester.py' --registry http://10.0.0.9:3211 --path /x-nmos/query/v1.3/nodes
 
 Moved here from `APK:Documentation/230_📐📡🤝 Standards and Protocols/Protocols/nmos/`

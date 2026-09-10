@@ -3,9 +3,9 @@
 # MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 """AMWA `IS-04-04`, the Controller suite, run against this repository's controller.
 
-    python3 'APK:DOCKERS/Server:Discovery:NMOS/is0404.py'
-    python3 'APK:DOCKERS/Server:Discovery:NMOS/is0404.py' --up
-    python3 'APK:DOCKERS/Server:Discovery:NMOS/is0404.py' --set-baseline
+    python3 'APK:DOCKERS/Server:Discovery:NMOS/SRC/is0404.py'
+    python3 'APK:DOCKERS/Server:Discovery:NMOS/SRC/is0404.py' --up
+    python3 'APK:DOCKERS/Server:Discovery:NMOS/SRC/is0404.py' --set-baseline
     ./.apk.scripts/check.sh is0404
 
 WHAT THIS OWNS: the four things that had to be known to run this suite and were
@@ -85,7 +85,7 @@ FACADE_PORT = 5001
 FACADE_CONTAINER = "APK-NMOS-Facade"
 TESTING_CONTAINER = "NMOS-Testing"
 
-UP = ("docker compose -f 'APK:DOCKERS/Server:Discovery:NMOS/docker-compose.yml' "
+UP = ("docker compose -f 'APK:DOCKERS/Server:Discovery:NMOS/Docker/docker-compose.yml' "
       "up -d --build")
 
 # Long enough for four tests whose per-question ceiling is 120 s and whose

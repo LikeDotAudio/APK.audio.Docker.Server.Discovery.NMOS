@@ -1,4 +1,4 @@
-# APK:DOCKERS/Server:Discovery:NMOS/Dockerfile.facade — the controller under test.
+# APK:DOCKERS/Server:Discovery:NMOS/Docker/Dockerfile.facade — the controller under test.
 #
 # ONE image, one process: `apkaudio-nmos-control`'s Testing Façade, standing in
 # the `nmos` network so the AMWA `IS-04-04` Controller suite can POST questions
@@ -56,7 +56,7 @@ WORKDIR /src
 # as it resolves on disk and a crate that moves needs no edit here — the rule
 # `APK:BareMetal/Dockerfile` states at length, arrived at from the other side.
 COPY ["rust-toolchain.toml", "/src/"]
-COPY ["APK:DOCKERS/APK:BareMetal", "/src/APK:DOCKERS/APK:BareMetal"]
+COPY ["APK:DOCKERS/APK:BareMetal/SRC", "/src/APK:DOCKERS/APK:BareMetal"]
 
 WORKDIR "/src/APK:DOCKERS/APK:BareMetal"
 
