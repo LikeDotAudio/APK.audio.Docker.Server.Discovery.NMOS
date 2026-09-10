@@ -131,7 +131,27 @@ services:
   # now named. PLAN-316.01 says why in one line: `latest` on a conformance
   # suite means the gate's meaning changes without a commit. A green lane has
   # to be a green lane against a stated version of the rules.
+  # BEHIND A PROFILE, AND IT IS THE ONLY THING IN APK:DOCKERS/ THAT IS. This
+  # container is 732 MB of this stack's 1,087, and it is a harness that exists
+  # to be pointed at something: nothing on a working bench reads it, nothing
+  # depends on it, and `nmos_rig.py` grades the registry and the mock node
+  # without it. Every bench that ran `up` started it anyway. `profiles:` is the
+  # instrument for that axis -- OPTIONALITY -- and PLAN-428.01 named it while
+  # answering a different question about the same file. PLAN-948.01.
+  #
+  # THE PROFILE NAME IS DECIDED HERE AND NOWHERE ELSE. `conformance` is what
+  # this container and the facade below are FOR, and the two share it because
+  # the facade's `depends_on` names this service: a profiled dependency of an
+  # unprofiled service is a compose error, not a container that quietly starts.
+  #
+  #     docker compose -f '…/Docker/docker-compose.yml' --profile conformance up -d --build
+  #
+  # or, through this repository's own verbs, `APK_NMOS_PROFILES=conformance`
+  # before `./up.sh` -- `_common.sh` reads it into COMPOSE_NMOS and its
+  # Server:Discovery:NMOS verdict says why that is the switch rather than a
+  # sixth compose file.
   nmos-testing:
+    profiles: ["conformance"]
     build:
       context: ../SRC
       dockerfile: ../Docker/Dockerfile
@@ -213,7 +233,8 @@ services:
   # measurements, is in the Server:Discovery:NMOS verdict in
   # `Docker:Management/SRC/docker scripts/_common.sh`. What IS optional here is
   # `nmos-testing` -- 732 MB of the stack's 1,087 -- and the instrument for that
-  # is a `profiles:` key, not a sixth compose file. PLAN-948.01.
+  # is a `profiles:` key, not a sixth compose file. That key is now on it, and
+  # on the facade that depends on it; see the block above. PLAN-948.01.
   #
   # THE BROKER IS NOT IN THIS STACK, and `docker-compose.yml`'s header says why
   # a fourth mosquitto is not available here. `host.docker.internal` plus
@@ -314,7 +335,11 @@ services:
   # but a crash here should stay visible rather than being papered over by a
   # supervisor. `on-failure` would hide exactly the fault the lane exists to
   # report — a façade that answered nothing at all.
+  # THE SAME PROFILE AS `nmos-testing`, and not a decision of its own: this
+  # service answers that suite and nothing else, and its `depends_on` below
+  # names it. A conformance pass switches both on together or neither.
   nmos-facade:
+    profiles: ["conformance"]
     build:
       context: "../../.."                                        # the repo root — the workspace is not in this folder
       dockerfile: "APK:DOCKERS/Server:Discovery:NMOS/Docker/Dockerfile.facade"

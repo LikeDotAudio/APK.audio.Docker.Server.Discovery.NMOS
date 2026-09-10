@@ -39,7 +39,17 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-COMPOSE = HERE / "docker-compose.yml"
+# `../Docker/`, NOT BESIDE THIS FILE. The 2026-09-06 split moved every compose
+# file out of the stack root and in beside its Dockerfiles, and this path was
+# not moved with it -- so `--up` was pointing at a name that has not existed
+# since, and `docker compose -f` would have failed on a missing file rather than
+# on anything about the stack. Found while ruling PLAN-948.01 step 4.
+#
+# THE CONFORMANCE PROFILE IS NOT PASSED HERE, and that is the whole reason this
+# rig can stay cheap: it grades the registry and the mock node, and neither the
+# AMWA suite nor the facade takes any part in it. `docker compose up` without
+# `--profile conformance` now starts exactly the four services this file reads.
+COMPOSE = HERE.parent / "Docker" / "docker-compose.yml"
 
 # The published loopback addresses from docker-compose.yml. This script runs on
 # the HOST, so it uses these and never the compose service names -- the two are
