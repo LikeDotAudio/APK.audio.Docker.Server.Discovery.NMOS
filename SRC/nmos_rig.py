@@ -1,32 +1,23 @@
 #!/usr/bin/env python3
 # Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
-# MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
+# MIT Licence. Full text in LICENSE at the root.
 """The five steps of testSchema.md, each one asserting rather than printing.
 
-    python3 'APK:DOCKERS/Server:Discovery:NMOS/SRC/nmos_rig.py'
-    python3 'APK:DOCKERS/Server:Discovery:NMOS/SRC/nmos_rig.py' --up
+    python3 'APK:DOCKERS/Server:Discovery:NMOS/SRC/nmos_rig.py' [--up]
     ./.apk.scripts/check.sh nmos
 
-WHAT THIS OWNS. testSchema.md specifies an integration flow in five steps:
-spin up the registry, spin up a mock node pointed at it, confirm through the
-Query API that the node is indexed and heartbeating, PATCH a route onto a
-receiver, and validate that the SDP parameters were adopted. This file is that
-flow, and the exit code means what the document says it means.
-
-WHAT IT MUST NOT DO. Steps 1 and 2 are docker-compose.yml's, not this file's.
-Five scripts used to build a C++ tree and launch four processes to get here,
-and the thing they built was never in the repository (PLAN-315.01). A verifier
-that starts daemons behind somebody's back is a verifier that changes the
-machine it is measuring, which is the same complaint `check.sh rig` records
-about the bench. `--up` is the exception and is opt-in for exactly that reason.
-
-WHY EVERY CHECK GOES THROUGH THE QUERY API. A running process is not a node
-that registered. Step 3 is the only evidence that step 2 worked, and reading it
-from the registry rather than from the node is what makes it evidence at all.
-
-A FAILURE IS A FAILURE AND NOT A SKIP. A stack that is not up exits non-zero
-with the command to start it. CLAUDE.md section 5: a missing path is a hard
-failure, never a skip -- three production outages came from the other habit.
+testSchema.md specifies an integration flow in five steps: registry up, mock
+node up pointed at it, confirm through the Query API that the node is indexed
+and heartbeating, PATCH a route onto a receiver, validate that the SDP
+parameters were adopted. This file is that flow, and the exit code means what
+the document says.
+WHAT IT MUST NOT DO: steps 1 and 2 are docker-compose.yml, not this file. A
+verifier that starts daemons behind somebody back changes the machine it is
+measuring, which is why `--up` is opt-in.
+WHY EVERY CHECK GOES THROUGH THE QUERY API: a running process is not a node that
+registered, and step 3 is the only evidence step 2 worked.
+A FAILURE IS A FAILURE AND NOT A SKIP: a stack that is not up exits non-zero
+with the command to start it.
 """
 
 import argparse
@@ -39,35 +30,30 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-# `../Docker/`, NOT BESIDE THIS FILE. The 2026-09-06 split moved every compose
-# file out of the stack root and in beside its Dockerfiles, and this path was
-# not moved with it -- so `--up` was pointing at a name that has not existed
-# since, and `docker compose -f` would have failed on a missing file rather than
-# on anything about the stack. Found while ruling PLAN-948.01 step 4.
-#
-# THE CONFORMANCE PROFILE IS NOT PASSED HERE, and that is the whole reason this
-# rig can stay cheap: it grades the registry and the mock node, and neither the
-# AMWA suite nor the facade takes any part in it. `docker compose up` without
-# `--profile conformance` now starts exactly the four services this file reads.
+# `../Docker/`, NOT beside this file: the compose files sit beside their
+# Dockerfiles, and this path was not moved with them — so `--up` pointed at a
+# name that no longer existed and would have failed on a missing file rather
+# than on anything about the stack.
+# THE CONFORMANCE PROFILE IS NOT PASSED HERE, which is what keeps this rig
+# cheap: it grades the registry and the mock node, and neither the AMWA suite
+# nor the façade takes any part in it.
 COMPOSE = HERE.parent / "Docker" / "docker-compose.yml"
 
 # The published loopback addresses from docker-compose.yml. This script runs on
-# the HOST, so it uses these and never the compose service names -- the two are
-# kept apart deliberately and conf/UserConfig.py carries the other half.
+# the HOST, so it uses these and never the compose service names —
+# conf/UserConfig.py carries the other half.
 QUERY = "http://127.0.0.1:3211/x-nmos/query/v1.3"
 NODE = "http://127.0.0.1:3212/x-nmos/node/v1.3"
 CONNECTION = "http://127.0.0.1:3215/x-nmos/connection/v1.1"
 
-# conf/registry.json sets registration_expiry_interval to 12 seconds, and
-# nmos-cpp nodes heartbeat at a fifth of it. Two observations 6 seconds apart
-# therefore straddle at least one heartbeat: if `health` has not moved between
-# them the node is registered but dead, which is the state a process check
-# cannot see and the one step 3 exists to catch.
+# conf/registry.json sets registration_expiry_interval to 12 s and nmos-cpp
+# nodes heartbeat at a fifth of it, so two observations 6 s apart straddle at
+# least one heartbeat: if `health` has not moved the node is registered but
+# dead, which is the state a process check cannot see.
 HEARTBEAT_WINDOW_S = 6
 
-# Long enough for a cold nmos-cpp container to answer, short enough that a
-# stack which is simply not running fails in under a minute rather than
-# appearing to hang.
+# Long enough for a cold nmos-cpp container to answer, short enough that a stack
+# which is simply not running fails in under a minute rather than hanging.
 STARTUP_TIMEOUT_S = 90
 
 
@@ -76,10 +62,9 @@ class RigError(Exception):
 
 
 def request(method, url, body=None, timeout=10):
-    """Return (status, parsed-json-or-None, headers). Raises RigError on a
-    transport failure, which is a different fact from a status code and must
-    not be flattened into one -- `connection refused` means the stack is down,
-    `409` means the stack disagreed with us."""
+    """(status, parsed-json-or-None, headers). Raises RigError on a transport
+    failure, which is a different fact from a status code: `connection refused`
+    means the stack is down, `409` means the stack disagreed with us."""
     data = json.dumps(body).encode() if body is not None else None
     headers = {"Content-Type": "application/json"} if data else {}
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
@@ -104,21 +89,16 @@ def get(url):
     return body
 
 
-# The IS-04 Query API PAGINATES, AND IT DOES NOT SAY SO IN THE BODY.
-#
-# This function is the whole of what went wrong the first time this rig ran.
-# A plain GET of /receivers returned ten receivers, every one of them
-# `urn:x-nmos:transport:mxl`, and the rig concluded that the fixture had no RTP
-# receiver to route to and failed step 4. The node had FIFTY-FIVE receivers and
-# twenty of them were RTP; ten is nmos-cpp's default `paging.limit`, and the
-# only statement of that fact is in the response HEADERS -- `X-Paging-Limit`
-# and an RFC 5988 `Link:` with rel="next". A full page and a complete answer
-# are byte-identical in the body.
-#
-# So: follow rel="next" until a page comes back empty. Raising the limit and
-# hoping is not the fix -- the registry silently caps `paging.limit` at 100 and
-# echoes the CAP rather than the request, so asking for 1000 and getting 100
-# rows back looks exactly like a complete answer of 100.
+# ⚠️ THE IS-04 QUERY API PAGINATES AND DOES NOT SAY SO IN THE BODY. This
+#    function is the whole of what went wrong the first time this rig ran: a
+#    plain GET of /receivers returned ten receivers, all MXL, and the rig
+#    concluded the fixture had no RTP receiver and failed step 4. The node has
+#    FIFTY-FIVE receivers, twenty of them RTP; ten is nmos-cpp default
+#    paging.limit, stated only in `X-Paging-Limit` and an RFC 5988 `Link:` with
+#    rel="next" — a full page and a complete answer are byte-identical.
+#    So: follow rel="next" until a page comes back empty. Raising the limit is
+#    not the fix — the registry silently caps paging.limit at 100 and echoes the
+#    CAP, so asking for 1000 and getting 100 looks like a complete answer.
 def query(collection):
     """Every resource in a Query API collection, across every page."""
     url = f"{QUERY}/{collection}?paging.limit=100"
@@ -131,9 +111,9 @@ def query(collection):
         if not page:
             break
         for resource in page:
-            # nmos-cpp's cursor paging is by update timestamp, and a resource
-            # that is re-registered mid-walk can appear on two pages. Dropping
-            # the repeat here keeps a heartbeat from inflating a count.
+            # nmos-cpp cursor paging is by update timestamp, and a resource
+            # re-registered mid-walk can appear on two pages. Dropping the
+            # repeat keeps a heartbeat from inflating a count.
             if resource["id"] not in ids:
                 ids.add(resource["id"])
                 seen.append(resource)
@@ -168,14 +148,12 @@ def ok(message):
 
 def compose_up():
     print(f"Starting {COMPOSE.parent.name} …")
-    # A LIST, not a string. The path crosses two colons and a space; a shell
-    # string splits on the space and docker then reports an unknown command
-    # rather than a bad path -- the failure named in APK:DOCKERS/README.md.
-    #
-    # `--build`, because nothing in this stack is bind-mounted: conf/ is COPYed
-    # into the images. Without it a config edit is invisible and the rig grades
-    # the settings the image was last built with, which is the quietest way for
-    # a green run to mean nothing.
+    # A LIST, not a string: the path crosses two colons and a space, and a shell
+    # string splits on the space — docker then reports an unknown command rather
+    # than a bad path.
+    # `--build`, because nothing here is bind-mounted: conf/ is COPYed into the
+    # images, so without it a config edit is invisible and the rig grades the
+    # settings the image was last built with.
     subprocess.run(
         ["docker", "compose", "-f", str(COMPOSE), "up", "-d", "--build"],
         check=True)
@@ -226,9 +204,9 @@ def step_2_node():
 def step_3_registration(node_id):
     """Node Registration Verification (IS-04): indexed AND heartbeating.
 
-    Two assertions, and the second is the one the document actually asks for.
-    'Fully indexed' is a read; 'actively maintaining its heartbeats' is a
-    read taken twice."""
+    Two assertions, and the second is the one the document asks for: 'fully
+    indexed' is a read, 'actively maintaining its heartbeats' is a read taken
+    twice."""
     step(3, "The registry has indexed the node, and its heartbeat is moving")
 
     nodes = query("nodes")
@@ -250,8 +228,8 @@ def step_3_registration(node_id):
        f"{len(receivers)} receiver(s) indexed")
 
     # The heartbeat. `health` is seconds since the epoch as a STRING in the
-    # IS-04 Registration API's health resource; comparing it to itself across a
-    # window is what separates "registered" from "still there".
+    # Registration API health resource; comparing it to itself across a window
+    # is what separates "registered" from "still there".
     def health():
         status, body, _ = request("GET", f"http://127.0.0.1:3210"
                                       f"/x-nmos/registration/v1.3"
@@ -277,22 +255,18 @@ def step_3_registration(node_id):
 def step_4_patch(receivers):
     """Connection Management (IS-05): PATCH a route onto a receiver.
 
-    The staged endpoint, not activate: this asserts that the node ACCEPTED the
-    transport parameters, which is what step 5 then reads back. Activating a
-    receiver against an SDP describing a stream nobody is sending would test
-    the network, not the API."""
+    The staged endpoint, not activate: this asserts the node ACCEPTED the
+    transport parameters, which step 5 reads back. Activating a receiver against
+    an SDP nobody is sending would test the network, not the API."""
     step(4, "A route PATCHes onto a receiver's staged endpoint")
 
-    # AUDIO, OVER RTP, AND BOTH HALVES ARE LOAD-BEARING.
-    #
-    # Transport, because this fixture is not one transport: nmos-cpp's mock
-    # node registers RTP, WebSocket and MXL receivers side by side, and the
-    # binary itself carries the string "MXL does not use a transport_file".
-    # Step 5 reads an SDP back, so only an RTP receiver can answer it.
-    #
-    # Format, because the SDP below is ST 2110-30 -- L24/48000/2. Staging a
-    # 24-bit audio stream onto a video receiver is a request a conformant node
-    # is entitled to refuse, and the refusal would read as a rig failure.
+    # AUDIO, OVER RTP, AND BOTH HALVES ARE LOAD-BEARING. Transport, because
+    # this fixture is not one transport — the mock node registers RTP, WebSocket
+    # and MXL receivers side by side, and step 5 reads an SDP back, so only an
+    # RTP receiver can answer it. Format, because the SDP below is ST 2110-30
+    # (L24/48000/2), and staging 24-bit audio onto a video receiver is a request
+    # a conformant node may refuse — and the refusal would read as a rig
+    # failure.
     candidates = [r for r in receivers
                   if r.get("transport", "").startswith("urn:x-nmos:transport:rtp")
                   and r.get("format") == "urn:x-nmos:format:audio"]
@@ -323,9 +297,9 @@ def step_4_patch(receivers):
 def simulated_sdp():
     """The 'simulated SDP parameters' of step 5.
 
-    ST 2110-30 audio, because that is what this shop routes. The three values
-    step 5 reads back -- the multicast group, the port and the payload type --
-    are spelled once, here, so the assertion cannot drift from the fixture."""
+    ST 2110-30 audio. The three values step 5 reads back — multicast group, port
+    and payload type — are spelled once, here, so the assertion cannot drift
+    from the fixture."""
     return (
         "v=0\r\n"
         "o=- 1443716955 1443716955 IN IP4 192.168.32.233\r\n"
@@ -343,10 +317,9 @@ def simulated_sdp():
 def step_5_sdp(receiver_id, sdp):
     """SDP Payload Validation: the node ADOPTED the parameters, not just took them.
 
-    A 2xx on step 4 says the request parsed. This says the transport parameters
-    the node now holds are the ones the SDP described -- which is the only way
-    to tell an API that applied a route from one that returned 200 and dropped
-    it."""
+    A 2xx on step 4 says the request parsed; this says the transport parameters
+    the node now holds are the ones the SDP described — the only way to tell an
+    API that applied a route from one that returned 200 and dropped it."""
     step(5, "The staged transport parameters are the ones the SDP named")
 
     staged = get(f"{CONNECTION}/single/receivers/{receiver_id}/staged")

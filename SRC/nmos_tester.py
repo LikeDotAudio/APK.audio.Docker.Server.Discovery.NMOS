@@ -1,26 +1,19 @@
 #!/usr/bin/env python3
 # Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
-# MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
-"""One question, asked over HTTP: is there an NMOS registry there, and what is in it?
+# MIT Licence. Full text in LICENSE at the root.
+"""One question over HTTP: is there an NMOS registry there, and what is in it?
 
     python3 'APK:DOCKERS/Server:Discovery:NMOS/SRC/nmos_tester.py'
     python3 '…/nmos_tester.py' --registry http://10.0.0.9:3211 --path /x-nmos/query/v1.3/nodes
 
-Moved here from `APK:Documentation/230_📐📡🤝 Standards and Protocols/Protocols/nmos/`
-with the four runner scripts it sat beside, and rewritten on the way. The old
-version read its address out of `_proto_util.config("nmos")`, which resolves
-`APK_BareMetal/backend/ComProtocols/apkaudio-nmos/config.ini` relative to the
-documentation hub — a path that has not existed since the crate was renamed
-`Protocol-nmos` and moved under `APK:DOCKERS/`. `configparser` reads a missing
-file without complaining, so every run of it silently fell back to
-127.0.0.1:8080 and reported a connection refused against an address nobody had
-chosen. Naming the default here, next to the compose file that publishes it, is
-the fix.
-
-THIS IS THE PROBE, NOT THE RIG. It answers "is anything listening and does it
-speak Query API". `nmos_rig.py` beside it is the five-step conformance flow
-testSchema.md specifies, and it is what `check.sh nmos` runs. Reach for this
-one when the rig failed and you want to see the registry's own words.
+THIS IS THE PROBE, NOT THE RIG: it answers "is anything listening and does it
+speak Query API". nmos_rig.py beside it is the five-step conformance flow that
+`check.sh nmos` runs. Reach for this one when the rig failed and you want the
+registry own words.
+The default is named here rather than read out of a config: the old version
+resolved a config.ini path that had not existed since the crate was renamed, and
+configparser reads a missing file without complaining — so every run fell back
+to 127.0.0.1:8080 and reported a refusal against an address nobody chose.
 """
 
 import argparse
@@ -61,9 +54,9 @@ def main():
     print(f"  ⮜ {status} {reason}")
     try:
         # Pretty-printed, and TRUNCATED BY ELEMENT rather than by character:
-        # cutting a JSON array at 1500 bytes — which is what this used to do —
-        # prints a fragment that no longer parses, so the one thing a person
-        # wants to do with the output is the one thing they cannot.
+        # cutting a JSON array at 1500 bytes prints a fragment that no longer
+        # parses, so the one thing a person wants to do with the output is the
+        # one thing they cannot.
         body = json.loads(raw)
         if isinstance(body, list) and len(body) > 5:
             print(json.dumps(body[:5], indent=2))

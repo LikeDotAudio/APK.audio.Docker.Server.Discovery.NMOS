@@ -1,73 +1,39 @@
-# Server:Discovery:NMOS -- the NMOS bench. Every NMOS agent, in one stack.
-#
-# FOUR OF THESE FIVE SERVICES ARE NOT APK.audio COMPONENTS, and the naming says
-# so. The other four stacks under APK:DOCKERS/ share the compose project
-# `apk-audio` so they clump as one group in `docker ps` and in Docker Desktop;
-# this one is `nmos`, on its own, because a registry, a mock node and the AMWA
-# conformance suite are the SPECIFICATION's furniture -- they would still be
-# here if this repository were about something else. Grouping them with the
-# ecosystem's own containers is what makes a reader take the mock node for a
-# device we ship.
-#
-# THE FIFTH IS OURS, and it is named so the sentence above stays readable:
-# `nmos-bridge` / `APK-NMOS-Bridge`, an `apkaudio-` image, `APK:audio:` on
-# every label it writes. It publishes the DataBus into this registry as one
-# NMOS Device per element on the bench. It lives in this stack rather than
-# beside the other agents because what it is ABOUT is NMOS and it needs the
-# registry on the same network; the `NMOS-` / `APK-` prefix split is what keeps
-# the two kinds of thing apart in `docker ps`. See its own block below.
-#
+# Server:Discovery:NMOS — the NMOS bench. Every NMOS agent, in one stack.
 #     docker compose -f 'APK:DOCKERS/Server:Discovery:NMOS/Docker/docker-compose.yml' up -d --build
 #     ./.apk.scripts/check.sh nmos
 #     xdg-open http://127.0.0.1:3208/            # the sandbox dashboard
-#
-# `--build`, EVERY TIME, AND IT IS NOT OPTIONAL. Nothing here is bind-mounted:
-# conf/ and sandbox/ are COPYed into three images by the Dockerfile beside this
-# file, because a bind whose source crosses a colon is refused by the daemon on
-# this engine even in compose's long form. The Dockerfile header carries the
-# error and the evidence. So a config edit does not reach a running container
-# until the image is rebuilt, and `up -d` alone will quietly serve you the old
-# settings.
-#
-# WHAT THIS STACK IS FOR. Five runner scripts under
-# `APK:Documentation/230_📐📡🤝 Standards and Protocols/Protocols/nmos/` built a C++
-# source tree called `nmos-cpp-master/` that has never been in this repository:
-# `git ls-files` matched zero paths containing `nmos-cpp`, so all five failed
-# after their dependency check on a directory that was not there, while three
-# documents beside them said in the present tense that we were "actively
-# utilizing" it. PLAN-315.01 named that and recommended the published container
-# over vendoring the source or fetching it at run time. This is that container,
-# and the runners are gone -- `nmos_rig.py` beside this file replaced all five.
-#
-# THE PORTS ARE nmos-cpp's OWN DEFAULTS, not the image's. rhastie/nmos-cpp
-# overrides them to 8010/8011/11000 in its baked-in registry.json and node.json;
-# conf/registry.json and conf/node.json put them back to the numbers the
-# specification community uses and that this repo's own documents
-# already quote. Both files are mounted OVER the image's copies for that reason.
-#
-# EVERYTHING IS PUBLISHED ON 127.0.0.1, DELIBERATELY. An IS-05 Connection API is
-# a media router with no authentication in front of it: a PATCH to
-# /single/receivers/<id>/staged on port 3215 re-points a stream. BCP-003-01 is
-# the answer to that and it needs a certificate story this bench does not have
-# (PLAN-316.01 scopes it out on purpose). Until then the loopback prefix is the
-# only control, exactly as it is for mosquitto_container.conf in the sibling
-# MQTT stack -- widening it hands stream routing to the network.
-#
-# THIS STACK STARTS NO BROKER. conf/container-config sets run_mqtt=FALSE against
-# the image's own TRUE; see that file for why a fourth mosquitto on 1883 is not
-# available here.
+# FOUR OF THESE SERVICES ARE NOT APK.audio COMPONENTS, and the naming says so:
+# a registry, a mock node and the AMWA conformance suite are the SPECIFICATION
+# furniture, so this stack keeps its own project `nmos` rather than joining
+# `apk-audio` — grouping them with our own containers is what makes a reader
+# take the mock node for a device we ship.
+# TWO ARE OURS and are named so that stays readable: `APK-NMOS-Bridge` and the
+# testing façade, `apkaudio-` images, `APK:audio:` on every label they write.
+# ⚠️ `--build`, EVERY TIME. Nothing here is bind-mounted: conf/ and sandbox/ are
+#    COPYed into three images, because a bind whose source crosses a colon is
+#    refused by the daemon even in compose long form. So a config edit does not
+#    reach a running container until the image is rebuilt, and `up -d` alone
+#    quietly serves the old settings.
+# THE PORTS ARE nmos-cpp OWN DEFAULTS, not the image: rhastie/nmos-cpp
+# overrides them to 8010/8011/11000, and conf/registry.json and conf/node.json
+# put them back to the numbers the specification community and this repo own
+# documents use.
+# ⚠️ EVERYTHING IS PUBLISHED ON 127.0.0.1, DELIBERATELY. An IS-05 Connection API
+#    is a media router with no authentication in front of it: a PATCH to
+#    /single/receivers/<id>/staged on 3215 re-points a stream. BCP-003-01 needs a
+#    certificate story this bench does not have, so the loopback prefix is the
+#    only control.
+# THIS STACK STARTS NO BROKER: conf/container-config sets run_mqtt=FALSE against
+# the image own TRUE — a fourth mosquitto on 1883 is not available here.
 
 name: nmos
 
 services:
 
   # 1. The registry. IS-04 Registration + Query, IS-09 System.
-  #
-  # RUN_NODE is unset, which is how the image's entrypoint chooses the registry
-  # binary -- it tests `RUN_NODE = TRUE` and falls through to
-  # /home/nmos-cpp-registry otherwise. The image ships RUN_NODE=FALSE in its
-  # ENV, so nothing needs to be said here; it is stated on the node below
-  # because there the value is load-bearing.
+  # RUN_NODE is unset, which is how the entrypoint chooses the registry binary
+  # (it tests RUN_NODE = TRUE and falls through). Stated on the node below,
+  # where the value is load-bearing.
   nmos-registry:
     build:
       context: ../SRC
@@ -77,25 +43,24 @@ services:
     container_name: NMOS-Registry
     restart: unless-stopped
     ports:
-      # LOOPBACK -- see the header. All four.
+      # LOOPBACK — see the header. All four.
       - "127.0.0.1:3209:3209"     # Settings API (nmos-cpp's own, not an IS-)
       - "127.0.0.1:3210:3210"     # IS-04 Registration API
       - "127.0.0.1:3211:3211"     # IS-04 Query API
       - "127.0.0.1:3213:3213"     # IS-04 Query API WebSocket
       - "127.0.0.1:10641:10641"   # IS-09 System API
     healthcheck:
-      # The QUERY API, not the port. A listening socket proves the process
-      # started; this proves the registry will answer the read that every other
-      # service in this stack depends on. `--fail` is what turns a 4xx/5xx into
-      # a non-zero exit -- without it curl reports success on an error page.
+      # The QUERY API, not the port: a listening socket proves the process
+      # started, this proves the registry answers the read every other service
+      # here depends on. `--fail` is what turns a 4xx/5xx into a non-zero exit.
       test: ["CMD", "curl", "--fail", "--silent", "http://localhost:3211/x-nmos/query/v1.3/"]
       interval: 10s
       timeout: 5s
       retries: 6
       start_period: 10s
 
-  # 2. The mock node. The fixture Receiver.md and Transmitter.md describe:
-  # five senders and five receivers that register themselves and then heartbeat.
+  # 2. The mock node: five senders and five receivers that register themselves
+  # and then heartbeat. The fixture Receiver.md and Transmitter.md describe.
   nmos-node:
     build:
       context: ../SRC
@@ -109,9 +74,9 @@ services:
         condition: service_healthy
     environment:
       # THE ONE SWITCH between the two binaries in this image. Unset or FALSE
-      # runs the registry, so a typo here silently gives you a second registry
-      # that never registers anything -- and the symptom is an empty
-      # /x-nmos/query/v1.3/nodes, which reads exactly like a node that failed.
+      # runs the registry, so a typo here silently gives a second registry that
+      # never registers anything — and the symptom is an empty
+      # /x-nmos/query/v1.3/nodes, which reads exactly like a failed node.
       RUN_NODE: "TRUE"
     ports:
       - "127.0.0.1:3212:3212"     # IS-04 Node API
@@ -125,31 +90,21 @@ services:
       retries: 6
       start_period: 10s
 
-  # 3. The AMWA NMOS Testing Tool -- the suite the industry grades with.
-  #
-  # PINNED BY DIGEST — in the Dockerfile, which is where both base images are
-  # now named. PLAN-316.01 says why in one line: `latest` on a conformance
-  # suite means the gate's meaning changes without a commit. A green lane has
-  # to be a green lane against a stated version of the rules.
-  # BEHIND A PROFILE, AND IT IS THE ONLY THING IN APK:DOCKERS/ THAT IS. This
-  # container is 732 MB of this stack's 1,087, and it is a harness that exists
-  # to be pointed at something: nothing on a working bench reads it, nothing
-  # depends on it, and `nmos_rig.py` grades the registry and the mock node
-  # without it. Every bench that ran `up` started it anyway. `profiles:` is the
-  # instrument for that axis -- OPTIONALITY -- and PLAN-428.01 named it while
-  # answering a different question about the same file. PLAN-948.01.
-  #
-  # THE PROFILE NAME IS DECIDED HERE AND NOWHERE ELSE. `conformance` is what
-  # this container and the facade below are FOR, and the two share it because
-  # the facade's `depends_on` names this service: a profiled dependency of an
-  # unprofiled service is a compose error, not a container that quietly starts.
-  #
+  # 3. The AMWA NMOS Testing Tool — the suite the industry grades with.
+  # PINNED BY DIGEST, in the Dockerfile where both base images are named:
+  # `latest` on a conformance suite means the gate meaning changes without a
+  # commit.
+  # BEHIND A PROFILE, AND THE ONLY THING IN APK:DOCKERS/ THAT IS: 732 MB of this
+  # stack 1,087, and a harness that exists to be pointed at something — nothing
+  # on a working bench reads it, nothing depends on it, and nmos_rig.py grades
+  # the registry and the mock node without it.
+  # THE PROFILE NAME IS DECIDED HERE AND NOWHERE ELSE. The façade shares
+  # `conformance` because its depends_on names this service: a profiled
+  # dependency of an unprofiled service is a compose error, not a container that
+  # quietly starts.
   #     docker compose -f '…/Docker/docker-compose.yml' --profile conformance up -d --build
-  #
-  # or, through this repository's own verbs, `APK_NMOS_PROFILES=conformance`
-  # before `./up.sh` -- `_common.sh` reads it into COMPOSE_NMOS and its
-  # Server:Discovery:NMOS verdict says why that is the switch rather than a
-  # sixth compose file.
+  # or APK_NMOS_PROFILES=conformance before ./up.sh, which _common.sh reads into
+  # COMPOSE_NMOS.
   nmos-testing:
     profiles: ["conformance"]
     build:
@@ -163,14 +118,12 @@ services:
       nmos-registry:
         condition: service_healthy
     ports:
-      # TWO PORTS, AND THE REST ARE DELIBERATELY NOT PUBLISHED. This container
-      # binds far more than the two below -- 5007, 5008, 5101-5106, 5201 and
-      # 5301-5306 were observed in use, plus 6000-6005 -- but every one of them
-      # is a MOCK SERVICE that exists for the device under test to call back
-      # into. The device under test here is `nmos-node`, which is on this
-      # network and reaches all of them by service name. Publishing them would
-      # put a mock registry on the host's loopback next to the real one, which
-      # is the confusion this stack exists to prevent.
+      # TWO PORTS, AND THE REST DELIBERATELY NOT PUBLISHED. This container binds
+      # far more (5007, 5008, 5101-5106, 5201, 5301-5306, 6000-6005 observed),
+      # but every one is a MOCK SERVICE for the device under test to call back
+      # into — and that device is `nmos-node`, on this network, reaching them by
+      # service name. Publishing them would put a mock registry on the host
+      # loopback beside the real one.
       - "127.0.0.1:5000:5000"   # the GUI, and the REST API a runner POSTs to
       - "127.0.0.1:5001:5001"   # the Testing Facade (Controller suites)
     healthcheck:
@@ -180,16 +133,13 @@ services:
       retries: 6
       start_period: 30s
 
-  # 4. The sandbox dashboard -- the demo page, and the only thing here a person
+  # 4. The sandbox dashboard — the demo page, and the only thing here a person
   # opens rather than a script.
-  #
-  # It used to be 250 lines of HTML held inside a Python string in
+  # It used to be 250 lines of HTML inside a Python string in
   # run_test_sandbox.py, written to disk and opened with webbrowser.open() by
   # the same script that started four processes. Splitting the two is what let
-  # the page become a container: nginx serves the file, the stack starts the
-  # services, and neither has an opinion about the other. The page is static
-  # and reads the Query API from the BROWSER, so its URLs are the published
-  # 127.0.0.1 ones -- not the service names the containers use.
+  # the page become a container. It is static and reads the Query API from the
+  # BROWSER, so its URLs are the published 127.0.0.1 ones.
   nmos-sandbox:
     build:
       context: ../SRC
@@ -208,39 +158,24 @@ services:
       start_period: 5s
 
   # 5. The bridge — THE ONE SERVICE HERE THAT IS OURS.
-  #
-  # Read the header of this file again before touching this block. The other
-  # four are the specification's furniture and are named so a reader cannot
-  # mistake them for devices we ship. This one IS a device we ship, and the
-  # naming says THAT: `APK-NMOS-Bridge` rather than `NMOS-…`, an
-  # `apkaudio-` image, and `APK:audio:` on every label it writes into the
-  # registry. It sits in this stack because what it is about is NMOS and it
-  # needs the registry on the same network.
-  #
-  # WHAT IT DOES: subscribes to the DataBus, and registers one NMOS Device per
+  # `APK-NMOS-Bridge` rather than `NMOS-…`, an `apkaudio-` image, `APK:audio:`
+  # on every label it writes. It sits in this stack because what it is about is
+  # NMOS and it needs the registry on the same network.
+  # WHAT IT DOES: subscribes to the DataBus and registers one NMOS Device per
   # element the bus carries traffic about — a Sender for a thing that puts
   # something out, a Receiver for a thing that takes something in. See
-  # `bridge/src/element.rs` for how direction is decided, and why an agent is
-  # not a device.
-  #
-  # AND IT STAYS IN THIS FILE. "Ours lives inside a stack of the specification's
-  # furniture" was asked as a defect (PLAN-428.01) and answered NO on
-  # 2026-09-07: the seam it proposed is ownership, the seam anybody wants is
-  # optionality, and `nmos-registry` sits on opposite sides of the two. Its
-  # `depends_on` above is the only enforced dependency on the whole bench and
-  # compose cannot express one across files; the split would trade it for an
-  # `external:` network the bridge could not start without. The ruling, with the
-  # measurements, is in the Server:Discovery:NMOS verdict in
-  # `DockTor/SRC/docker scripts/_common.sh`. What IS optional here is
-  # `nmos-testing` -- 732 MB of the stack's 1,087 -- and the instrument for that
-  # is a `profiles:` key, not a sixth compose file. That key is now on it, and
-  # on the facade that depends on it; see the block above. PLAN-948.01.
-  #
-  # THE BROKER IS NOT IN THIS STACK, and `docker-compose.yml`'s header says why
-  # a fourth mosquitto is not available here. `host.docker.internal` plus
-  # `extra_hosts` is how the sibling `DockTor` stack reaches the
-  # broker on the host, and this is the same arrangement rather than a second
-  # answer to the same question.
+  # bridge/src/element.rs for how direction is decided.
+  # AND IT STAYS IN THIS FILE. "Ours inside a stack of the specification
+  # furniture" was asked as a defect and answered NO: the seam proposed is
+  # ownership, the seam anybody wants is optionality, and nmos-registry sits on
+  # opposite sides of the two. Its depends_on above is the only enforced
+  # dependency on the whole bench, and compose cannot express one across files —
+  # the split would trade it for an `external:` network the bridge could not
+  # start without. What IS optional here is nmos-testing, and the instrument for
+  # that is the profiles: key above.
+  # THE BROKER IS NOT IN THIS STACK. `host.docker.internal` plus extra_hosts is
+  # how the sibling DockTor stack reaches the broker on the host, and this is
+  # the same arrangement rather than a second answer.
   nmos-bridge:
     build:
       context: ../SRC
@@ -253,40 +188,38 @@ services:
       nmos-registry:
         condition: service_healthy
     environment:
-      # config.ini is IN the image (see the header) — every value that differs
-      # between a checkout and a container comes through here instead, which is
-      # the precedence src/config.rs documents.
-      # THE VARIABLE IS THIS STACK'S OWN, and the name is the fix rather than a
-      # style choice — the same fix APK:BareMetal took on 2026-09-05 for the
-      # same collision, arriving here from the other side. `MQTT_HOST` is what
-      # `DockTor`'s compose sets, and it defaults it to `127.0.0.1`
-      # because that stack's manager is on the host network, where 127.0.0.1
-      # IS the broker. This bridge is on the `nmos` bridge network, where
-      # 127.0.0.1 is its own empty loopback — so a shell that had brought the
-      # manager up handed this container an address with nothing behind it,
-      # and the bridge sat in `Connection refused (os error 111)` while its
-      # `/self` healthcheck went on passing and `/devices` answered `[]`.
-      # The container reads `MQTT_HOST`; only what fills it is ours.
+      # config.ini is IN the image, so every value that differs between a
+      # checkout and a container comes through here — the precedence
+      # src/config.rs documents.
+      # ⚠️ THE VARIABLE IS THIS STACK OWN, and the name is the fix: MQTT_HOST is
+      #    what DockTor compose sets, defaulted to 127.0.0.1 because that
+      #    manager is on the host network where 127.0.0.1 IS the broker. This
+      #    bridge is on the `nmos` bridge network, where 127.0.0.1 is its own
+      #    empty loopback — so a shell that had brought the manager up handed
+      #    this container an address with nothing behind it, and the bridge sat
+      #    in "Connection refused (os error 111)" while its /self healthcheck
+      #    passed and /devices answered []. The container reads MQTT_HOST; only
+      #    what fills it is ours.
       MQTT_HOST: "${APK_NMOS_MQTT_HOST:-host.docker.internal}"
       APK_NMOS_REGISTRY_HOST: nmos-registry
-      # Bind everywhere, advertise the service name. The two differ inside a
-      # container and conflating them is how a node registers an `href` that
-      # resolves to the container's own loopback. `nmos-bridge` is the name the
-      # AMWA testing tool — which is ON this network and is the only automated
-      # reader of that href — resolves; a person on the host reaches the same
-      # API through the published port below.
+      # Bind everywhere, advertise the service name: the two differ inside a
+      # container, and conflating them is how a node registers an href that
+      # resolves to its own loopback. `nmos-bridge` is what the AMWA testing
+      # tool — on this network, and the only automated reader of that href —
+      # resolves; a person on the host uses the published port below.
       APK_NMOS_NODE_BIND_HOST: "0.0.0.0"
       APK_NMOS_NODE_HOST: nmos-bridge
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
-      # LOOPBACK — see the header. Read-only, and still loopback: this API
-      # names every device on the bench and where on the bus to find it.
+      # LOOPBACK — see the header. Read-only, and still loopback: this API names
+      # every device on the bench and where on the bus to find it.
       - "127.0.0.1:3218:3218"
     healthcheck:
-      # `/x-manifest`, not `/self`. `/self` proves the Node API started;
-      # `/x-manifest` asserts bus connectivity (connected: true) so a bridge
-      # disconnected from the DataBus reports UNHEALTHY rather than healthy with [].
+      # `/x-manifest`, not `/self`: /self proves the Node API started,
+      # /x-manifest asserts bus connectivity (connected: true), so a bridge
+      # disconnected from the DataBus reports UNHEALTHY rather than healthy
+      # with [].
       test: ["CMD", "curl", "--fail", "--silent", "http://localhost:3218/x-manifest"]
       interval: 15s
       timeout: 5s
@@ -294,50 +227,31 @@ services:
       start_period: 10s
 
   # 6. The controller under test — THE SECOND SERVICE HERE THAT IS OURS.
-  #
-  # `apkaudio-nmos-control`'s Testing Façade, standing still so the AMWA
-  # `IS-04-04` Controller suite can drive it. The other Controller suites in the
-  # tool have the same shape, so this is the socket every one of them plugs into
-  # rather than a fixture for one test.
-  #
-  # THE SUITE READS A CONTROLLER, NOT AN API, and that is why this service is
-  # different in kind from the other five. `IS-04-01` grades `nmos-registry` by
-  # calling it. `IS-04-04` grades a controller by BEING CALLED BY IT — it stands
-  # up its own mock registry and its own mock node for the run, POSTs questions
-  # at this façade and grades the answers. So the device under test here is a
-  # client, and a client has to be somewhere the suite can reach.
-  #
-  # AND THAT PLACE IS THIS NETWORK, WHICH IS A MEASUREMENT AND NOT A PREFERENCE.
-  # On 2026-09-07 a listener on the HOST at 0.0.0.0:5099 was curl'd from inside
-  # `NMOS-Testing` at the `nmos` gateway 172.18.0.1 and timed out — curl exit
-  # 28; this bench's firewall drops bridge→host. A host-side façade therefore
-  # needs a `--network host` suite run, which collides with the 5000/5001 the
-  # `nmos-testing` service above already holds, which needs `CONFIG.PORT_BASE`
-  # relocated, which needs a second `UserConfig.py` in a second image. In here
-  # it needs none of that, and the suite's per-run mock registry — whose port is
-  # deliberately NOT published, see `nmos-testing` above — is reachable by the
-  # same service-name route in the other direction. PLAN-974.01 step 1.
-  #
-  # NOTHING IS PUBLISHED, AND THAT IS THE POINT OF THE ARRANGEMENT. Every other
-  # service here publishes on 127.0.0.1 because a person or a host-side script
-  # reads it. Nobody reads this one: it exists for the duration of a conformance
-  # run, answering a suite that is already on this network. Publishing 5001 for
-  # it would also collide with `nmos-testing`'s own published 5001 on the host.
-  #
-  # IT IS BUILT FROM THE REPO ROOT, unlike the four above. The crate is a member
-  # of the `APK:BareMetal` cargo workspace and reaches `apkaudio-contracts`
-  # through a relative path dependency, so the context has to contain both.
-  # `Dockerfile.facade` beside this file carries that whole argument.
-  #
-  # RESTART: no. The other five are `unless-stopped` because they are the bench.
-  # This one answers questions during a run and has nothing to do between runs;
-  # it is still started with the stack so `check.sh is0404` needs no setup step,
-  # but a crash here should stay visible rather than being papered over by a
-  # supervisor. `on-failure` would hide exactly the fault the lane exists to
-  # report — a façade that answered nothing at all.
-  # THE SAME PROFILE AS `nmos-testing`, and not a decision of its own: this
-  # service answers that suite and nothing else, and its `depends_on` below
-  # names it. A conformance pass switches both on together or neither.
+  # apkaudio-nmos-control Testing Façade, standing still so the AMWA IS-04-04
+  # Controller suite can drive it. The other Controller suites have the same
+  # shape, so this is the socket every one plugs into.
+  # THE SUITE READS A CONTROLLER, NOT AN API, which is why this service differs
+  # in kind: IS-04-01 grades nmos-registry by calling it, IS-04-04 grades a
+  # controller by BEING CALLED BY IT — it stands up its own mock registry and
+  # mock node, POSTs questions at this façade and grades the answers. So the
+  # device under test is a client, and a client has to be reachable.
+  # AND THAT PLACE IS THIS NETWORK, WHICH IS A MEASUREMENT: a host listener on
+  # 0.0.0.0:5099 curl-ed from inside NMOS-Testing at the gateway 172.18.0.1
+  # timed out (curl exit 28) — this bench firewall drops bridge→host. A
+  # host-side façade would need a --network host suite run, which collides with
+  # the 5000/5001 nmos-testing holds, which needs CONFIG.PORT_BASE relocated,
+  # which needs a second UserConfig.py in a second image.
+  # NOTHING IS PUBLISHED, AND THAT IS THE POINT: nobody reads this one — it
+  # exists for the duration of a conformance run, answering a suite already on
+  # this network. Publishing 5001 would also collide with nmos-testing own.
+  # IT IS BUILT FROM THE REPO ROOT, unlike the four above: the crate is a member
+  # of the APK:BareMetal cargo workspace and reaches apkaudio-contracts through
+  # a relative path dependency, so the context has to contain both.
+  # RESTART: no. It answers questions during a run and has nothing to do
+  # between runs; a crash should stay visible rather than be papered over —
+  # on-failure would hide exactly the fault the lane exists to report.
+  # THE SAME PROFILE AS nmos-testing, not a decision of its own: its depends_on
+  # names that service, so a conformance pass switches both on or neither.
   nmos-facade:
     profiles: ["conformance"]
     build:
@@ -350,23 +264,22 @@ services:
       nmos-testing:
         condition: service_healthy
     healthcheck:
-      # A GET, AND IT IS EXPECTED TO BE REFUSED. `facade::route` answers 405 to
-      # anything that is not the POST the suite makes, so `curl --fail` — which
-      # every other healthcheck in this file uses — would read a correctly
-      # running façade as unhealthy. What is being proved here is that something
-      # accepted the connection and routed, which is exactly what a 405 with a
-      # body proves; a dead process gives curl exit 7 instead.
+      # A GET, AND IT IS EXPECTED TO BE REFUSED: facade::route answers 405 to
+      # anything but the POST the suite makes, so `curl --fail` — which every
+      # other healthcheck here uses — would read a correctly running façade as
+      # unhealthy. What is proved is that something accepted the connection and
+      # routed; a dead process gives curl exit 7 instead.
       test: ["CMD", "curl", "--silent", "--output", "/dev/null", "http://localhost:5001/"]
       interval: 15s
       timeout: 5s
       retries: 6
       start_period: 10s
 
-# ONE NETWORK, AND IT IS NOT THE DEFAULT BRIDGE. The testing tool starts mock
-# services on the same ports the real ones use; an isolated network is what
-# keeps its mock registry from being reachable as `nmos-registry` by anything
-# outside this stack, and keeps this stack's registry off the bridge the
-# WebPortal and SQL stacks share.
+# ONE NETWORK, AND NOT THE DEFAULT BRIDGE. The testing tool starts mock services
+# on the same ports the real ones use, so an isolated network is what keeps its
+# mock registry from being reachable as `nmos-registry` from outside this stack,
+# and keeps this stack registry off the bridge the WebPortal and SQL stacks
+# share.
 networks:
   default:
     name: nmos
