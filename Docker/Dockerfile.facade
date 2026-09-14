@@ -34,6 +34,7 @@ WORKDIR /src
 # it does on disk and a crate that moves needs no edit here.
 COPY ["rust-toolchain.toml", "/src/"]
 COPY ["APK:DOCKERS/APK:BareMetal/SRC", "/src/APK:DOCKERS/APK:BareMetal"]
+COPY ["APK:DOCKERS/PROTOCOL:server:Stack", "/src/APK:DOCKERS/PROTOCOL:server:Stack"]
 
 WORKDIR "/src/APK:DOCKERS/APK:BareMetal"
 

@@ -108,6 +108,17 @@ pub fn route(path: &str, snapshot: &Snapshot) -> (u16, Value) {
     let base = format!("/x-nmos/node/{}", crate::nmos::API_VERSION);
     let trimmed = path.trim_end_matches('/');
 
+    if trimmed == "/x-manifest" {
+        return (
+            if snapshot.bus_connected { 200 } else { 503 },
+            json!({
+                "bus": {
+                    "connected": snapshot.bus_connected
+                }
+            })
+        );
+    }
+
     // The API-discovery ladder. A controller that was handed `href` walks down
     // it rather than being told the version out of band, so each rung has to
     // answer even though none of them carries data.
@@ -131,7 +142,7 @@ pub fn route(path: &str, snapshot: &Snapshot) -> (u16, Value) {
     if rest == "self" {
         return (200, snapshot.node.clone());
     }
-    if rest == "x-manifest" || path.trim_end_matches('/') == "/x-manifest" {
+    if rest == "x-manifest" {
         return (
             if snapshot.bus_connected { 200 } else { 503 },
             json!({
@@ -327,6 +338,20 @@ mod tests {
         let (status, body) = route("/x-nmos/node/v1.3/widgets", &snapshot());
         assert_eq!(status, 404);
         assert_eq!(body["debug"], json!("/x-nmos/node/v1.3/widgets"));
+    }
+
+    #[test]
+    fn x_manifest_answers_bus_connectivity() {
+        let mut s = snapshot();
+        s.bus_connected = true;
+        let (status, body) = route("/x-manifest", &s);
+        assert_eq!(status, 200);
+        assert_eq!(body["bus"]["connected"], json!(true));
+
+        s.bus_connected = false;
+        let (status, body) = route("/x-manifest", &s);
+        assert_eq!(status, 503);
+        assert_eq!(body["bus"]["connected"], json!(false));
     }
 
     #[test]
