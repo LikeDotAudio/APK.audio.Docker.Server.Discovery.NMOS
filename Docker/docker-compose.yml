@@ -20,6 +20,12 @@ services:
       APK_NMOS_REGISTRY_HOST: "127.0.0.1"
       APK_NMOS_NODE_BIND_HOST: "0.0.0.0"
       APK_NMOS_NODE_HOST: "NMOS-Dev"
+      # LOGGER STORAGE: this container's folder on the bench-wide log volume.
+      APKAUDIO_LOG_DIR: /logs/NMOS-Dev
+    volumes:
+      - type: volume
+        source: apk-audio-logs
+        target: /logs
     extra_hosts:
       - "host.docker.internal:host-gateway"
     networks:
@@ -59,6 +65,12 @@ services:
     image: nmos-testing:local
     container_name: NMOS-Testing
     restart: unless-stopped
+    environment:
+      APKAUDIO_LOG_DIR: /logs/NMOS-Testing
+    volumes:
+      - type: volume
+        source: apk-audio-logs
+        target: /logs
     depends_on:
       nmos-dev:
         condition: service_healthy
@@ -77,10 +89,16 @@ services:
     profiles: ["conformance"]
     build:
       context: "../../.."
-      dockerfile: "APK:DOCKERS/Server:Discovery:NMOS/Docker/Dockerfile.facade"
+      dockerfile: "APK:PODS/POD:protocols/PROTOCOL:discovery:NMOS/Docker/Dockerfile.facade"
     image: apkaudio-nmos-facade:local
     container_name: APK-NMOS-Facade
     restart: "no"
+    environment:
+      APKAUDIO_LOG_DIR: /logs/APK-NMOS-Facade
+    volumes:
+      - type: volume
+        source: apk-audio-logs
+        target: /logs
     depends_on:
       nmos-testing:
         condition: service_healthy
@@ -90,6 +108,12 @@ services:
       timeout: 5s
       retries: 6
       start_period: 10s
+
+# LOGGER STORAGE — owned by DATABSE:volume:Log STORAGE, which must be up first.
+volumes:
+  apk-audio-logs:
+    name: apk-audio-logs
+    external: true
 
 networks:
   default:
