@@ -234,7 +234,7 @@ pub struct DeviceRecordView {
 /// the closed set of segments known to be a statement rather than a name, and
 /// it is the only copy — a `LEAVES` constant beside it would be a second list
 /// to keep in step, which is the defect the `topic_listen` sweep in
-/// `APK:DOCKERS/APK:BareMetal/SRC/Cargo.toml` records at length.
+/// `APK:PODS/APK:BareMetal/SRC/Cargo.toml` records at length.
 ///
 /// An UNKNOWN last segment is still stripped: `PI/{host}/web/dashboard` yields
 /// the element `PI/{host}/web`, which is imprecise and is the price of an OPEN

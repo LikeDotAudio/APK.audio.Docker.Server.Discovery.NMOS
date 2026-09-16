@@ -3,8 +3,8 @@
 # MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 """Assert that a paged read of the Query API returns the same total at every page size.
 
-    python3 "APK:DOCKERS/Server:Discovery:NMOS/SRC/paging_audit.py"
-    python3 "APK:DOCKERS/Server:Discovery:NMOS/SRC/paging_audit.py" --query http://host:3211/x-nmos/query/v1.3
+    python3 "APK:PODS/Server:Discovery:NMOS/SRC/paging_audit.py"
+    python3 "APK:PODS/Server:Discovery:NMOS/SRC/paging_audit.py" --query http://host:3211/x-nmos/query/v1.3
 
 Exits 1 naming the resource and the page sizes that disagreed.
 """

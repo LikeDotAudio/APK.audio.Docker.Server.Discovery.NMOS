@@ -11,14 +11,14 @@
 #
 # A WORKSPACE OF ITS OWN. The empty `[workspace]` table below is not decoration.
 # Cargo walks up from a manifest looking for a workspace root, and this crate
-# sits under `APK:DOCKERS/`, which is one directory away from a tree of 25
+# sits under `APK:PODS/`, which is one directory away from a tree of 25
 # crates. Declaring the root here means a workspace appearing above this folder
 # later cannot silently adopt it — the failure that BLOCKED-PLAN-340.01 records
 # is the same class, a manifest whose resolution depends on what is above it.
 #
 # NO PATH DEPENDENCIES, AND THAT COSTS SOMETHING. `apkaudio-contracts` holds a
 # generated `DeviceRecord` and the broker-credential policy, and the house style
-# (`APK:DOCKERS/APK:BareMetal/SRC/Cargo.toml`, signal 1) says a Generation-B crate
+# (`APK:PODS/APK:BareMetal/SRC/Cargo.toml`, signal 1) says a Generation-B crate
 # depends on it. This one cannot: the Dockerfile beside it builds with
 # `context: .` — because a bind mount whose source crosses a colon is refused by
 # this engine — and a path dependency reaching out of the context does not get

@@ -3,9 +3,9 @@
 # MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 """AMWA `IS-04-04`, the Controller suite, run against this repository's controller.
 
-    python3 'APK:DOCKERS/Server:Discovery:NMOS/SRC/is0404.py'
-    python3 'APK:DOCKERS/Server:Discovery:NMOS/SRC/is0404.py' --up
-    python3 'APK:DOCKERS/Server:Discovery:NMOS/SRC/is0404.py' --set-baseline
+    python3 'APK:PODS/Server:Discovery:NMOS/SRC/is0404.py'
+    python3 'APK:PODS/Server:Discovery:NMOS/SRC/is0404.py' --up
+    python3 'APK:PODS/Server:Discovery:NMOS/SRC/is0404.py' --set-baseline
 
 THIS FILE IS THE GATE AND THERE IS NOTHING ABOVE IT. It was written to be driven
 by a lane in the shell gate runner that this repository used to carry; that
@@ -71,7 +71,7 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-# `../Docker/`, NOT beside this file. Every stack under APK:DOCKERS/ was split
+# `../Docker/`, NOT beside this file. Every stack under APK:PODS/ was split
 # into `SRC/` and `Docker/` on 2026-09-10 (`2240c51e5`) and this line was not
 # carried across, so `--up` resolved a compose file that is one directory over
 # and `docker compose -f` failed on a path that does not exist. The string in
@@ -97,7 +97,7 @@ FACADE_PORT = 5001
 FACADE_CONTAINER = "APK-NMOS-Facade"
 TESTING_CONTAINER = "NMOS-Testing"
 
-UP = ("docker compose -f 'APK:DOCKERS/Server:Discovery:NMOS/Docker/docker-compose.yml' "
+UP = ("docker compose -f 'APK:PODS/Server:Discovery:NMOS/Docker/docker-compose.yml' "
       "up -d --build")
 
 # Long enough for four tests whose per-question ceiling is 120 s and whose

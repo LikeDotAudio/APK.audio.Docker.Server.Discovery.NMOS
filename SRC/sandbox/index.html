@@ -20,7 +20,7 @@
 <title>🎛️ NMOS Bench</title>
 <style>
   /* THE TONES ARE NOT THIS PAGE'S TO PICK. `--good` and `--bad` are the hexes of
-     `APK:DOCKERS/APK:BareMetal/SRC/contracts/tokens/state.json`, hex for hex; this
+     `APK:PODS/APK:BareMetal/SRC/contracts/tokens/state.json`, hex for hex; this
      page draws two answers -- a registry answered or it did not -- so it says
      nothing amber and declares no `--warn`. TWO SENTENCES, and both hold: a
      bench sandbox is not a liveness renderer, which is why it owes the token no
@@ -82,7 +82,7 @@
   <h1>🎛️ NMOS Bench</h1>
   <p class="subtitle">
     Registry, mock node, conformance suite. Four containers on one loopback network —
-    <code>docker compose -f 'APK:DOCKERS/Server:Discovery:NMOS/Docker/docker-compose.yml' up -d</code>
+    <code>docker compose -f 'APK:PODS/Server:Discovery:NMOS/Docker/docker-compose.yml' up -d</code>
   </p>
 
   <h2>📡 What the registry is holding</h2>
@@ -191,7 +191,7 @@
     </p>
     <p>
       Five steps, asserted rather than printed:
-      <code>python3 'APK:DOCKERS/Server:Discovery:NMOS/SRC/nmos_rig.py'</code> —
+      <code>python3 'APK:PODS/Server:Discovery:NMOS/SRC/nmos_rig.py'</code> —
       or <code>./.apk.scripts/check.sh nmos</code>.
     </p>
   </footer>

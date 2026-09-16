@@ -3,7 +3,7 @@
 # MIT Licence. Full text in LICENSE at the root.
 """The five steps of testSchema.md, each one asserting rather than printing.
 
-    python3 'APK:DOCKERS/Server:Discovery:NMOS/SRC/nmos_rig.py' [--up]
+    python3 'APK:PODS/Server:Discovery:NMOS/SRC/nmos_rig.py' [--up]
     ./.apk.scripts/check.sh nmos
 
 testSchema.md specifies an integration flow in five steps: registry up, mock

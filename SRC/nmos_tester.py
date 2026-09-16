@@ -3,7 +3,7 @@
 # MIT Licence. Full text in LICENSE at the root.
 """One question over HTTP: is there an NMOS registry there, and what is in it?
 
-    python3 'APK:DOCKERS/Server:Discovery:NMOS/SRC/nmos_tester.py'
+    python3 'APK:PODS/Server:Discovery:NMOS/SRC/nmos_tester.py'
     python3 '…/nmos_tester.py' --registry http://10.0.0.9:3211 --path /x-nmos/query/v1.3/nodes
 
 THIS IS THE PROBE, NOT THE RIG: it answers "is anything listening and does it
@@ -47,7 +47,7 @@ def main():
         # A refused connection is the ordinary answer when the stack is down,
         # and the useful half of the message is what to type next.
         print(f"❌ [NMOS] {e}")
-        print("   docker compose -f 'APK:DOCKERS/Server:Discovery:NMOS"
+        print("   docker compose -f 'APK:PODS/Server:Discovery:NMOS"
               "/docker-compose.yml' up -d --build")
         return 1
 
