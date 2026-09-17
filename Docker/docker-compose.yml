@@ -88,7 +88,13 @@ services:
   nmos-facade:
     profiles: ["conformance"]
     build:
-      context: "../../.."
+      # ⚠️ FOUR `..`, NOT THREE. This file now sits at
+      # APK:PODS/POD:<pod>/<stack>/Docker/, one rung deeper than when it was
+      # written, so `../../..` stopped being the checkout root and became
+      # APK:PODS — and the repo-root-relative dockerfile path below was then
+      # resolved under it, which is the `lstat .../APK:PODS/APK:PODS` every
+      # mount of this stack failed on.
+      context: "../../../.."
       dockerfile: "APK:PODS/POD:protocols/PROTOCOL:discovery:NMOS/Docker/Dockerfile.facade"
     image: apkaudio-nmos-facade:local
     container_name: APK-NMOS-Facade
