@@ -33,7 +33,7 @@ WORKDIR /src
 # has in a checkout, so ../../contracts/rust resolves inside the image exactly as
 # it does on disk and a crate that moves needs no edit here.
 COPY ["rust-toolchain.toml", "/src/"]
-COPY ["APK:PODS/POD:APK/APK:BareMetal/SRC", "/src/APK:DOCKERS/APK:BareMetal"]
+COPY ["APK:PODS/POD:APK_THICK/APK:BareMetal/SRC", "/src/APK:DOCKERS/APK:BareMetal"]
 # SRC/contracts is a symlink to ../../../contracts. From where the workspace lands
 # above, that resolves to /contracts, so the repo-root tree goes exactly there.
 COPY ["contracts", "/contracts"]

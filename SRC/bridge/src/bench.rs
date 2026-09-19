@@ -43,7 +43,7 @@ use std::path::{Path, PathBuf};
 
 /// Where the sheet is, relative to the repository root.
 pub const MODEL_RELATIVE_PATH: &str =
-    "APK:PODS/POD:APK/APK:web:Static/SRC/APK:OS/Simulation/Bench.json";
+    "APK:PODS/POD:APK_THIN/APK:web:Frontend-Assets/SRC/APK:OS/Simulation/Bench.json";
 
 /// Which edge of the box a pin is on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
