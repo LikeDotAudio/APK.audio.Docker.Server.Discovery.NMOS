@@ -18,7 +18,7 @@
 #
 # NO PATH DEPENDENCIES, AND THAT COSTS SOMETHING. `apkaudio-contracts` holds a
 # generated `DeviceRecord` and the broker-credential policy, and the house style
-# (`APK:PODS/APK:BareMetal/SRC/Cargo.toml`, signal 1) says a Generation-B crate
+# (`APK:PODS/BareMetal/SRC/Cargo.toml`, signal 1) says a Generation-B crate
 # depends on it. This one cannot: the Dockerfile beside it builds with
 # `context: .` — because a bind mount whose source crosses a colon is refused by
 # this engine — and a path dependency reaching out of the context does not get
