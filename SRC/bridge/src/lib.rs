@@ -33,6 +33,7 @@ pub mod benchnmos;
 pub mod browse;
 pub mod catalog;
 pub mod config;
+pub mod discovered;
 pub mod element;
 pub mod ids;
 pub mod nmos;

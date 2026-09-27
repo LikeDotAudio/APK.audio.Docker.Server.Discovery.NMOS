@@ -57,8 +57,23 @@
 //! message a second later, forever. Decaying it to `Declared` says the true
 //! thing — *this was declared, nothing has proved it lately* — and `nmos.rs`
 //! renders that as endpoints tagged `apk.audio/endpoint-basis: declared`.
+//!
+//! # A discovered device is never aged, and is fed through the join
+//!
+//! Rule 3 is for bare metal. A discovered device's liveness is its presence
+//! document, which is written ONLY on a transition — so `last_live` for an
+//! online device is frozen at the moment the document arrived, and a timer
+//! would decay every quiet-and-present box on the bench to `Declared` in
+//! ninety seconds and forget it in three hundred. The presence rule already
+//! says online or offline exactly; the sweep leaves those elements alone.
+//!
+//! And one message is not enough to read one. Identity and presence are two
+//! documents joined by a link (`discovered.rs`), so the catalog owns that
+//! join's state and a message may change the device on the OTHER end of it —
+//! a `model` leaf re-registers the device its prefix links to. PLAN-3367.01.
 
-use crate::element::{fold, observe, Element, Evidence};
+use crate::discovered::Discovered;
+use crate::element::{fold, observe, observe_sighting, Element, Evidence, Observation, Origin};
 use std::collections::BTreeMap;
 
 /// What the registry has to be told.
@@ -82,6 +97,8 @@ struct Entry {
 
 pub struct Catalog {
     entries: BTreeMap<String, Entry>,
+    /// The identity ⋈ presence join for discovered devices.
+    discovered: Discovered,
     label_prefix: String,
     stale_after: u64,
     forget_after: u64,
@@ -91,6 +108,7 @@ impl Catalog {
     pub fn new(label_prefix: impl Into<String>, stale_after: u64, forget_after: u64) -> Self {
         Self {
             entries: BTreeMap::new(),
+            discovered: Discovered::new(),
             label_prefix: label_prefix.into(),
             stale_after,
             forget_after,
@@ -103,9 +121,25 @@ impl Catalog {
     }
 
     /// Fold one bus message in. `now` is unix seconds.
-    pub fn apply(&mut self, topic: &str, payload: &[u8], now: u64) -> Option<Change> {
-        let observation = observe(topic, payload)?;
+    ///
+    /// Several changes can come out of one message: a link that moves from
+    /// one presence topic to another withdraws one device and registers the
+    /// other.
+    pub fn apply(&mut self, topic: &str, payload: &[u8], now: u64) -> Vec<Change> {
+        if let Some(observation) = observe(topic, payload) {
+            return self.apply_observation(observation, now).into_iter().collect();
+        }
+        let touched = self.discovered.ingest(topic, payload);
+        let mut changes = Vec::new();
+        for presence_topic in touched {
+            if let Some(sighting) = self.discovered.sighting(&presence_topic) {
+                changes.extend(self.apply_observation(observe_sighting(&sighting), now));
+            }
+        }
+        changes
+    }
 
+    fn apply_observation(&mut self, observation: Observation, now: u64) -> Option<Change> {
         // Rule 2. A hunter reporting `removed` and the broker forgetting a
         // retained topic are different facts with the same consequence, and
         // both are handled here rather than being folded into an element that
@@ -154,6 +188,10 @@ impl Catalog {
         let mut forgotten = Vec::new();
 
         for (key, entry) in self.entries.iter_mut() {
+            // See the header: presence is exact and never aged here.
+            if matches!(entry.element.origin, Origin::Discovery { .. }) {
+                continue;
+            }
             // `last_live == 0` is "has never been live", which for a retained
             // declaration is a permanent state rather than a stage — see the
             // header. Such an element leaves the catalogue when the broker says
@@ -194,7 +232,7 @@ mod tests {
     fn a_first_sighting_is_an_upsert() {
         let mut c = catalog();
         let change = c.apply("APK.audio/System/BareMetal/HAL_Fader/config", b"{}", 1_000);
-        match change {
+        match change.into_iter().next() {
             Some(Change::Upsert(e)) => assert_eq!(e.label, "APK:audio:HAL_Fader"),
             other => panic!("expected an upsert, got {other:?}"),
         }
@@ -207,10 +245,10 @@ mod tests {
         // this asserts against.
         let mut c = catalog();
         let topic = "APK.audio/System/BareMetal/MonitorProbes/LinuxDesktop/APK-Shop/telemetry";
-        assert!(c.apply(topic, br#"{"cpu":1}"#, 1_000).is_some(), "the first frame must register");
+        assert!(!c.apply(topic, br#"{"cpu":1}"#, 1_000).is_empty(), "the first frame must register");
         for tick in 1..50 {
             assert!(
-                c.apply(topic, br#"{"cpu":2}"#, 1_000 + tick).is_none(),
+                c.apply(topic, br#"{"cpu":2}"#, 1_000 + tick).is_empty(),
                 "frame {tick} re-registered an unchanged element",
             );
         }
@@ -221,7 +259,7 @@ mod tests {
         let mut c = catalog();
         c.apply("APK.audio/System/BareMetal/HAL_Fader/status", b"{}", 1_000);
         let change = c.apply("APK.audio/System/BareMetal/HAL_Fader/command", b"1", 1_001);
-        match change {
+        match change.into_iter().next() {
             Some(Change::Upsert(e)) => assert_eq!(e.direction, Direction::BOTH),
             other => panic!("a new direction must re-register, got {other:?}"),
         }
@@ -232,7 +270,7 @@ mod tests {
         let mut c = catalog();
         c.apply("APK.audio/System/BareMetal/HAL_Fader/config", b"{}", 1_000);
         let change = c.apply("APK.audio/System/BareMetal/HAL_Fader/config", b"", 1_010);
-        assert!(matches!(change, Some(Change::Remove(_))));
+        assert!(matches!(change.as_slice(), [Change::Remove(_)]));
         assert_eq!(c.elements().count(), 0);
     }
 
@@ -241,18 +279,65 @@ mod tests {
         let mut c = catalog();
         c.apply("APK.audio/System/BareMetal/HAL_Fader/config", b"{}", 1_000);
         c.apply("APK.audio/System/BareMetal/HAL_Fader/status", b"{}", 1_001);
-        assert!(c.apply("APK.audio/System/BareMetal/HAL_Fader/status", b"", 1_002).is_none());
+        assert!(c.apply("APK.audio/System/BareMetal/HAL_Fader/status", b"", 1_002).is_empty());
         assert_eq!(c.elements().count(), 1);
     }
 
+    const LINK: &str = "APK.audio/System/Protocols/dante/Device/Metro16-DANTE2AVB/presence_topic";
+    const MODEL: &str = "APK.audio/System/Protocols/dante/Device/Metro16-DANTE2AVB/model";
+    const PRESENCE: &str = "APK.audio/Discovery/dante/dante:00:0a:92:02:77:5b";
+    const ON: &[u8] = br#"{"lastOnline":"2026-09-27T15:00:00.000Z","lastOffline":null,"lastDiscovered":"2026-09-27T15:00:00.000Z"}"#;
+    const OFF: &[u8] = br#"{"lastOnline":"2026-09-27T15:00:00.000Z","lastOffline":"2026-09-27T16:00:00.000Z","lastDiscovered":"2026-09-27T15:00:00.000Z"}"#;
+
     #[test]
-    fn a_removed_device_record_deletes_the_element() {
+    fn a_presence_document_alone_registers_nothing() {
+        // The defect this plan closed: a Device with no identity, from a
+        // document that has none.
         let mut c = catalog();
-        let topic = "APK.audio/Discovery/visa/visa:x";
-        c.apply(topic, br#"{"deviceId":"visa:x","status":"identified"}"#, 1_000);
-        let change = c.apply(topic, br#"{"deviceId":"visa:x","status":"removed"}"#, 1_100);
-        assert!(matches!(change, Some(Change::Remove(_))));
+        assert!(c.apply(PRESENCE, ON, 1_000).is_empty());
+        assert!(c.apply(LINK, PRESENCE.as_bytes(), 1_000).is_empty(), "a bare link is not identity");
         assert_eq!(c.elements().count(), 0);
+    }
+
+    #[test]
+    fn identity_joined_to_presence_registers_once_whatever_the_order() {
+        let mut c = catalog();
+        assert!(c.apply(MODEL, b"Audinate DCM", 1_000).is_empty(), "no link yet");
+        assert!(c.apply(LINK, PRESENCE.as_bytes(), 1_000).is_empty(), "no presence yet");
+        match c.apply(PRESENCE, ON, 1_000).as_slice() {
+            [Change::Upsert(e)] => {
+                assert_eq!(e.model, "Audinate DCM");
+                assert_eq!(e.evidence, Evidence::Live);
+                assert_eq!(e.key, "Discovery/dante/dante:00:0a:92:02:77:5b");
+            }
+            other => panic!("expected one upsert, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn going_offline_re_registers_as_declared_and_clearing_withdraws() {
+        let mut c = catalog();
+        c.apply(MODEL, b"Audinate DCM", 1_000);
+        c.apply(LINK, PRESENCE.as_bytes(), 1_000);
+        c.apply(PRESENCE, ON, 1_000);
+        match c.apply(PRESENCE, OFF, 1_100).as_slice() {
+            [Change::Upsert(e)] => assert_eq!(e.evidence, Evidence::Declared),
+            other => panic!("offline must re-register as declared, got {other:?}"),
+        }
+        assert!(matches!(c.apply(PRESENCE, b"", 1_200).as_slice(), [Change::Remove(_)]));
+        assert_eq!(c.elements().count(), 0);
+    }
+
+    #[test]
+    fn a_discovered_device_is_not_aged_by_the_sweep() {
+        // The presence document speaks only on a transition. An online box
+        // that has said nothing for an hour is still online.
+        let mut c = catalog();
+        c.apply(MODEL, b"Audinate DCM", 1_000);
+        c.apply(LINK, PRESENCE.as_bytes(), 1_000);
+        c.apply(PRESENCE, ON, 1_000);
+        assert!(c.sweep(1_000 + 3_600).is_empty());
+        assert_eq!(c.elements().next().map(|e| e.evidence), Some(Evidence::Live));
     }
 
     #[test]
@@ -295,14 +380,14 @@ mod tests {
 
         // And the broker's own withdrawal still removes it, immediately.
         let change = c.apply("APK.audio/System/BareMetal/ESP32_Beskar2d2/config", b"", 10_000);
-        assert!(matches!(change, Some(Change::Remove(_))));
+        assert!(matches!(change.as_slice(), [Change::Remove(_)]));
         assert_eq!(c.elements().count(), 0);
     }
 
     #[test]
     fn clearing_a_topic_the_catalog_never_had_is_not_an_event() {
         let mut c = catalog();
-        assert!(c.apply("APK.audio/System/BareMetal/Nothing/config", b"", 1_000).is_none());
+        assert!(c.apply("APK.audio/System/BareMetal/Nothing/config", b"", 1_000).is_empty());
         assert_eq!(c.elements().count(), 0);
     }
 }

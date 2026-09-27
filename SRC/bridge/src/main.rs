@@ -333,14 +333,14 @@ fn main() {
                 // only on the first connect goes silent after the broker
                 // restarts and looks exactly like a bus with nothing on it.
                 for filter in element::SUBSCRIPTIONS {
-                    if let Err(e) = client.subscribe(filter, rumqttc::QoS::AtLeastOnce) {
+                    if let Err(e) = client.subscribe(filter, element::subscription_qos(filter)) {
                         eprintln!("   ⚠️  [bridge] cannot subscribe {filter} — {e}");
                     }
                 }
                 println!("   🚀 [bridge] on the bus; watching {}", element::SUBSCRIPTIONS.join(" and "));
             }
             Ok(rumqttc::Event::Incoming(rumqttc::Packet::Publish(publish))) => {
-                let change = match bridge.catalog.lock() {
+                let changes = match bridge.catalog.lock() {
                     // The lock is dropped HERE, before any HTTP. A registry
                     // that has stopped answering must slow registration and
                     // never the bus.
@@ -350,7 +350,7 @@ fn main() {
                         std::process::exit(1);
                     }
                 };
-                if let Some(change) = change {
+                for change in changes {
                     bridge.apply(change);
                 }
             }

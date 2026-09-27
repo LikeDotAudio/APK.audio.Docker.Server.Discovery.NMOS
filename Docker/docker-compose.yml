@@ -24,7 +24,9 @@ services:
     container_name: NMOS-Dev
     restart: unless-stopped
     environment:
-      MQTT_HOST: "${APK_NMOS_MQTT_HOST:-host.docker.internal}"
+      # The broker by name, over the bench bus network below, not the host
+      # port — which is loopback-only (PLAN-3378.01).
+      MQTT_HOST: "${APK_NMOS_MQTT_HOST:-broker}"
       APK_NMOS_REGISTRY_HOST: "127.0.0.1"
       APK_NMOS_NODE_BIND_HOST: "0.0.0.0"
       APK_NMOS_NODE_HOST: "NMOS-Dev"
@@ -38,11 +40,16 @@ services:
       - "host.docker.internal:host-gateway"
     networks:
       default:
+        # FIRST, so the node's advertised host_address stays on `protocols`,
+        # where the rest of the pod reaches it; the bus is for MQTT only.
+        priority: 100
         aliases:
           - nmos-registry
           - nmos-node
           - nmos-sandbox
           - nmos-bridge
+      # THE BENCH BUS: Broker-Mosquitto's network, where `broker` resolves.
+      bus: {}
     ports:
       # LOOPBACK
       - "127.0.0.1:3208:80"       # Sandbox Dashboard (Nginx)
@@ -58,9 +65,10 @@ services:
       - "127.0.0.1:10641:10641"   # IS-09 System API
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "http://localhost:3211/x-nmos/query/v1.3/"]
-      interval: 10s
+      interval: 60s   # PLAN-3385.01: was 10s; a probe is a docker exec, most of an idle container's CPU
+      start_interval: 5s   # fast while starting, so depends_on: service_healthy is not slowed
       timeout: 5s
-      retries: 6
+      retries: 3
       start_period: 10s
 
   # The AMWA NMOS Testing Tool (conformance profile)
@@ -87,9 +95,10 @@ services:
       - "127.0.0.1:5001:5001"   # Testing Facade
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "http://localhost:5000/"]
-      interval: 15s
+      interval: 60s   # PLAN-3385.01: was 15s; a probe is a docker exec, most of an idle container's CPU
+      start_interval: 5s   # fast while starting, so depends_on: service_healthy is not slowed
       timeout: 5s
-      retries: 6
+      retries: 3
       start_period: 30s
 
   # Controller under test facade (conformance profile)
@@ -118,9 +127,10 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "--silent", "--output", "/dev/null", "http://localhost:5001/"]
-      interval: 15s
+      interval: 60s   # PLAN-3385.01: was 15s; a probe is a docker exec, most of an idle container's CPU
+      start_interval: 5s   # fast while starting, so depends_on: service_healthy is not slowed
       timeout: 5s
-      retries: 6
+      retries: 3
       start_period: 10s
 
 # LOGGER STORAGE — owned by DATABSE:volume:Log STORAGE, which must be up first.
@@ -135,3 +145,10 @@ volumes:
 networks:
   default:
     name: protocols
+  # Broker-Mosquitto's network (project apk-audio), joined so NMOS-Dev dials the
+  # broker by name; the broker publishes on loopback only (PLAN-3378.01). The
+  # broker is protected and brought up first (DockTor ensure_broker), so this
+  # network exists before any protocol stack starts.
+  bus:
+    external: true
+    name: apk-audio_default

@@ -7,20 +7,31 @@
 //! the whole of turning `(topic, payload)` into one, and nothing here knows
 //! that NMOS exists — `nmos.rs` is the other side of that wall.
 //!
-//! # Two roots, and why only two
+//! # Two kinds of element, and why only two
 //!
-//! `contracts/src/topics/tree.ts` declares fourteen topic families. Two of them
-//! name things on the bench:
+//! `contracts/src/topics/tree.ts` declares fourteen topic families. Two kinds
+//! of thing on them are the bench:
 //!
 //! ```text
-//! APK.audio/Discovery/{protocol}/{deviceId}        one DeviceRecord per device
-//! APK.audio/System/BareMetal/{target}/{...path}    the bench's own hardware
+//! APK.audio/System/BareMetal/{target}/{...path}        the bench's own hardware
+//! APK.audio/Discovery/{protocol}/{deviceId}            a found device's PRESENCE
+//!   + APK.audio/System/Protocols/{proto}/Device/…      the same device's IDENTITY
 //! ```
 //!
-//! The other twelve are not elements and are deliberately not read.
+//! A DISCOVERED DEVICE IS TWO DOCUMENTS. Since PLAN-3318.01 the Discovery topic
+//! carries only `lastOnline` / `lastOffline` / `lastDiscovered`; make, model and
+//! class moved to the hunter's own `Device/…` topics, tied back by a
+//! `presence_topic` link. Reading the Discovery topic alone registered IS-04
+//! Devices with no identity and a direction guessed from the id. The join is
+//! `discovered.rs`, which is stateful and so is fed by `catalog.rs`; this file
+//! turns what the join says into an [`Observation`] with [`observe_sighting`].
+//! PLAN-3367.01.
+//!
+//! Everything else is not an element and is deliberately not read.
 //! `System/Protocols/{proto}/config` is an AGENT — software this repository
 //! runs — and registering one as an NMOS device would put `apk:audio:mqtt` in a
-//! plant controller's device list beside a real oscilloscope. `Gui/…` is a
+//! plant controller's device list beside a real oscilloscope. Only the
+//! `Device/` subtree under a protocol is read, and only through its link. `Gui/…` is a
 //! drawing of a thing, which `capturePoint`'s own note in that file already
 //! separates from the thing. `System/Agents/…` is liveness about the same
 //! software. An element is hardware, or it is a device some hunter found; it is
@@ -37,7 +48,8 @@
 //! answer rather than a hedge.
 //!
 //! **Discovered instruments — inferred.** A VISA row is a row; there is no bus
-//! behaviour to read. So the class and model strings are matched against the
+//! behaviour to read. So the class, model, name and the hunter's own filing
+//! path (`Speaker/Basement_speaker`) are matched against the
 //! table below: a scope, an analyzer or a meter takes signal in and is a
 //! destination; a generator, an AWG or a supply puts signal out and is a
 //! source; an SMU is both by construction. Every resource classified this way
@@ -62,14 +74,33 @@
 //! that a panel exists. It still proves the element is addressable, so it sets
 //! the receiver direction while leaving the evidence alone.
 
-use serde::Deserialize;
+use crate::discovered::Sighting;
 use std::collections::BTreeSet;
 
-pub const DISCOVERY_ROOT: &str = "APK.audio/Discovery/";
 pub const BAREMETAL_ROOT: &str = "APK.audio/System/BareMetal/";
 
-/// What the bridge subscribes to. Two roots, for the reason in the header.
-pub const SUBSCRIPTIONS: [&str; 2] = ["APK.audio/Discovery/+/+", "APK.audio/System/BareMetal/#"];
+/// What the bridge subscribes to, for the reason in the header. The middle one
+/// is the identity half of a discovered device; `Device/#` rather than `#` so
+/// no agent's `config` or `status` is ever in hand to be mistaken for one.
+pub const SUBSCRIPTIONS: [&str; 3] = [
+    "APK.audio/Discovery/+/+",
+    "APK.audio/System/Protocols/+/Device/#",
+    "APK.audio/System/BareMetal/#",
+];
+
+/// The QoS each subscription is made at.
+///
+/// THE IDENTITY SUBTREE IS QoS 0, AND THAT IS MEASURED, NOT TASTE. On this
+/// bench `System/Protocols/+/Device/#` replays ~2,200 retained topics — every
+/// VISA `Reading/…` included. At QoS 1 each one is queued for the client, and
+/// mosquitto drops what passes `max_queued_messages` (1000 by default): on
+/// 2026-09-27 the Dante and PlayStation leaves never arrived and neither device
+/// registered, while `mosquitto_sub` (QoS 0) saw every one. A QoS 0 replay is
+/// written straight to the socket and is not capped. Losing a leaf on a local
+/// broker is not the risk; losing half the replay was.
+pub fn subscription_qos(filter: &str) -> rumqttc::QoS {
+    if filter.contains("/Device/") { rumqttc::QoS::AtMostOnce } else { rumqttc::QoS::AtLeastOnce }
+}
 
 /// Which way signal or control moves through an element.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -199,35 +230,6 @@ impl Element {
     }
 }
 
-/// The DeviceRecord fields this bridge reads.
-///
-/// A PERMISSIVE MIRROR of `contracts/rust/src/gen/device_record.rs`, and every
-/// field is optional on purpose. The generated type is a validator: it refuses
-/// a document whose `deviceId` does not match a regex, and refusing is right
-/// for the agent that WRITES the record. This one reads records other agents
-/// wrote, and a bridge that goes dark because somebody added a field, or shipped
-/// a serial number with a space in it, has turned a cosmetic defect into an
-/// outage. So: read what is there, name the element after what identifies it,
-/// and let the rest through.
-///
-/// Twin, and therefore a fork — see this crate's `Cargo.toml` for why the real
-/// type could not be imported.
-#[derive(Debug, Deserialize, Default)]
-#[serde(default)]
-pub struct DeviceRecordView {
-    pub protocol: String,
-    #[serde(rename = "deviceId")]
-    pub device_id: String,
-    #[serde(rename = "deviceClass")]
-    pub device_class: String,
-    pub make: String,
-    pub model: String,
-    pub serial: String,
-    pub address: String,
-    /// `discovered` | `identified` | `unresponsive` | `stale` | `removed`
-    pub status: String,
-}
-
 /// What a topic's last segment says about the element above it.
 ///
 /// A topic's last segment describes; everything above it names. This match IS
@@ -343,8 +345,9 @@ pub fn label_for(prefix: &str, path: &str) -> String {
 
 /// What a single message says about one element, or nothing at all.
 ///
-/// `None` is returned for a topic outside the two roots and for a topic that
-/// names a root with nothing under it. An EMPTY payload is not `None`: it is a
+/// `None` is returned for a topic outside `BareMetal/` and for a topic that
+/// names the root with nothing under it. A discovered device is never read
+/// from one message — see [`observe_sighting`]. An EMPTY payload is not `None`: it is a
 /// retained topic being cleared, which is how the bus says a thing is gone, and
 /// [`Observation::cleared`] carries that up to the catalog rather than losing
 /// it here.
@@ -361,64 +364,52 @@ pub struct Observation {
     pub class: String,
     /// The retained topic was deleted — the publisher is withdrawing the claim.
     pub cleared: bool,
-    /// The record said the device is gone. Distinct from `cleared`: one is the
-    /// broker forgetting, the other is a hunter reporting.
+    /// The device is not registerable any more — its link, its identity or its
+    /// presence document went. Distinct from `cleared`: one is the broker
+    /// forgetting one topic, the other is the join saying the device is gone.
     pub removed: bool,
 }
 
 /// Read one message.
 pub fn observe(topic: &str, payload: &[u8]) -> Option<Observation> {
-    if let Some(rest) = topic.strip_prefix(DISCOVERY_ROOT) {
-        return observe_discovery(topic, rest, payload);
-    }
-    if let Some(rest) = topic.strip_prefix(BAREMETAL_ROOT) {
-        return observe_baremetal(topic, rest, payload);
-    }
-    None
+    let rest = topic.strip_prefix(BAREMETAL_ROOT)?;
+    observe_baremetal(topic, rest, payload)
 }
 
-fn observe_discovery(topic: &str, rest: &str, payload: &[u8]) -> Option<Observation> {
-    let (protocol, device_id) = rest.split_once('/')?;
-    if protocol.is_empty() || device_id.is_empty() {
-        return None;
-    }
-    let key = format!("Discovery/{protocol}/{device_id}");
-    let cleared = payload.is_empty();
-
-    let record: DeviceRecordView = if cleared {
-        DeviceRecordView::default()
-    } else {
-        serde_json::from_slice(payload).unwrap_or_default()
-    };
-
-    // The strings a class is read out of, most specific first. `deviceClass` is
-    // what `known_devices.rs` resolved the model to and is the intended answer;
-    // model and the device id are what is left when nothing resolved it.
-    let text = format!("{} {} {}", record.device_class, record.model, device_id);
-
-    Some(Observation {
-        key,
-        topic: topic.to_string(),
-        origin: Origin::Discovery {
-            protocol: protocol.to_string(),
-            device_id: device_id.to_string(),
-        },
+/// What the join says about one discovered device.
+///
+/// KEYED ON THE PRESENCE TOPIC, as the element always was, so the NMOS ids
+/// derived from the key do not move for a device registered before the join.
+/// Evidence is the presence rule and nothing else: online is `Live`, offline
+/// is `Declared` — the bridge does not second-guess a document written only
+/// on a transition. A sighting that is not [`Sighting::registerable`] comes
+/// out `removed`, which the catalog turns into a withdrawal if it had one.
+pub fn observe_sighting(s: &Sighting) -> Observation {
+    let identity = &s.identity;
+    // The strings a class is read out of, most specific first. The class is
+    // what the hunter resolved the box to; the rest is what is left when it
+    // resolved nothing, and the filing path is often the hunter's own class.
+    let text = format!(
+        "{} {} {} {} {}",
+        identity.class,
+        identity.notes,
+        identity.model,
+        identity.name,
+        s.filed_under().join(" "),
+    );
+    Observation {
+        key: format!("Discovery/{}/{}", s.protocol, s.device_id),
+        topic: s.presence_topic.clone(),
+        origin: Origin::Discovery { protocol: s.protocol.clone(), device_id: s.device_id.clone() },
         direction: infer_direction(&text),
         basis: Basis::Inferred,
-        // `discovered` and `identified` are a hunter saying it can see the box
-        // NOW. `unresponsive` and `stale` are it saying the row is all that is
-        // left, which is a declaration and not a sighting.
-        evidence: match record.status.as_str() {
-            "discovered" | "identified" => Some(Evidence::Live),
-            "" => None,
-            _ => Some(Evidence::Declared),
-        },
-        make: record.make,
-        model: record.model,
-        class: record.device_class,
-        cleared,
-        removed: record.status == "removed",
-    })
+        evidence: s.online.map(|online| if online { Evidence::Live } else { Evidence::Declared }),
+        make: identity.make.clone(),
+        model: identity.model.clone(),
+        class: identity.class.clone(),
+        cleared: false,
+        removed: !s.registerable(),
+    }
 }
 
 fn observe_baremetal(topic: &str, rest: &str, payload: &[u8]) -> Option<Observation> {
@@ -474,8 +465,14 @@ pub fn fold(existing: Option<&Element>, o: &Observation, prefix: &str) -> Elemen
     };
 
     element.direction = element.direction.merge(o.direction);
-    if let Some(evidence) = o.evidence {
-        element.evidence = element.evidence.max(evidence);
+    match (&o.origin, o.evidence) {
+        // A DISCOVERED DEVICE'S EVIDENCE IS REPLACED, NEVER ACCUMULATED. Each
+        // sighting carries the whole presence statement, and a device that
+        // went offline must read offline — the upward-only rule below is for
+        // bare metal, where every leaf is one more fact about the same moment.
+        (Origin::Discovery { .. }, Some(evidence)) => element.evidence = evidence,
+        (_, Some(evidence)) => element.evidence = element.evidence.max(evidence),
+        (_, None) => {}
     }
     // A measurement outranks an inference, never the other way round.
     if o.basis == Basis::Measured {
@@ -521,6 +518,10 @@ mod tests {
         assert!(observe("APK.audio/System/Agents/nmos", b"{}").is_none());
         assert!(observe("APK.audio/Gui/Mixer/Desk/Strip/_unrouted/Level", b"0").is_none());
         assert!(observe("APK.audio/System/Heartbeat", b"{}").is_none());
+        // And a presence document alone is no longer an element at all: it
+        // carries no identity, and the join in `discovered.rs` is the only way
+        // a discovered device reaches the catalog.
+        assert!(observe("APK.audio/Discovery/visa/visa:x", b"{}").is_none());
     }
 
     #[test]
@@ -614,15 +615,42 @@ mod tests {
 
     // ------------------------------------------------- discovery, inferred
 
+    /// A sighting as the join would hand it over.
+    fn sighting(class: &str, online: Option<bool>) -> Sighting {
+        Sighting {
+            presence_topic: "APK.audio/Discovery/visa/visa:DS1104Z".into(),
+            protocol: "visa".into(),
+            device_id: "visa:DS1104Z".into(),
+            identity: crate::discovered::Identity {
+                class: class.into(),
+                make: "Rigol".into(),
+                model: "DS1104Z".into(),
+                ..Default::default()
+            },
+            prefixes: vec!["APK.audio/System/Protocols/visa/Device/Scope/DS1104Z/DevDS1104Z".into()],
+            online,
+        }
+    }
+
     #[test]
     fn a_scope_is_a_destination() {
         // The rule as it was asked for, in the words it was asked in.
-        let record = r#"{"protocol":"visa","deviceId":"visa:DS1104Z","deviceClass":"Oscilloscope",
-                         "make":"Rigol","model":"DS1104Z","status":"identified"}"#;
-        let o = obs("APK.audio/Discovery/visa/visa:DS1104Z", record);
+        let o = observe_sighting(&sighting("Oscilloscope", Some(true)));
+        assert_eq!(o.key, "Discovery/visa/visa:DS1104Z", "the key the NMOS ids hang off moved");
         assert_eq!(o.direction, Direction::DESTINATION);
         assert_eq!(o.basis, Basis::Inferred);
         assert_eq!(o.evidence, Some(Evidence::Live));
+        assert_eq!(o.make, "Rigol");
+        assert!(!o.removed);
+    }
+
+    #[test]
+    fn the_hunters_filing_path_is_read_when_there_is_no_class() {
+        // `chromecast/Device/Speaker/…` — the hunter filed it; that is a class.
+        let mut s = sighting("", Some(true));
+        s.identity.model = "Google Home Mini".into();
+        s.prefixes = vec!["APK.audio/System/Protocols/chromecast/Device/Speaker/Garage_speaker".into()];
+        assert_eq!(observe_sighting(&s).direction, Direction::DESTINATION);
     }
 
     #[test]
@@ -643,23 +671,22 @@ mod tests {
     }
 
     #[test]
-    fn a_stale_record_is_a_declaration_and_a_removed_one_says_so() {
-        let stale = r#"{"protocol":"visa","deviceId":"visa:x","status":"stale"}"#;
-        assert_eq!(obs("APK.audio/Discovery/visa/visa:x", stale).evidence, Some(Evidence::Declared));
+    fn an_offline_device_is_a_declaration_and_an_unregisterable_one_is_removed() {
+        let o = observe_sighting(&sighting("Oscilloscope", Some(false)));
+        assert_eq!(o.evidence, Some(Evidence::Declared));
+        assert!(!o.removed, "offline is not gone — it is still a box on the bench");
 
-        let removed = r#"{"protocol":"visa","deviceId":"visa:x","status":"removed"}"#;
-        let o = obs("APK.audio/Discovery/visa/visa:x", removed);
-        assert!(o.removed);
+        // No presence document read: not registerable, so it is a removal.
+        assert!(observe_sighting(&sighting("Oscilloscope", None)).removed);
     }
 
     #[test]
-    fn a_malformed_record_is_read_as_far_as_it_goes_rather_than_dropped() {
-        // The permissive-mirror claim in `DeviceRecordView`, asserted. A device
-        // that is on the bus with a broken document is still a device that is
-        // there, and the bridge must not go dark over somebody else's edit.
-        let o = obs("APK.audio/Discovery/visa/visa:x", "not json at all");
-        assert_eq!(o.key, "Discovery/visa/visa:x");
-        assert_eq!(o.evidence, None);
+    fn going_offline_walks_a_discovered_devices_evidence_down() {
+        // The one place evidence may fall: presence is a statement, not a pile.
+        let live = fold(None, &observe_sighting(&sighting("Oscilloscope", Some(true))), "APK:audio:");
+        assert_eq!(live.evidence, Evidence::Live);
+        let off = fold(Some(&live), &observe_sighting(&sighting("Oscilloscope", Some(false))), "APK:audio:");
+        assert_eq!(off.evidence, Evidence::Declared, "lastOffline > lastOnline must read offline");
     }
 
     // ------------------------------------------------------------ clearing

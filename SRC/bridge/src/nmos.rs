@@ -493,9 +493,14 @@ mod tests {
             );
         }
 
-        let record = r#"{"deviceId":"visa:x","deviceClass":"Oscilloscope","status":"identified"}"#;
-        let o = observe("APK.audio/Discovery/visa/visa:x", record.as_bytes()).expect("an observation");
-        let inferred = fold(None, &o, "APK:audio:");
+        let mut discovered = crate::discovered::Discovered::new();
+        let presence = "APK.audio/Discovery/visa/visa:x";
+        let prefix = "APK.audio/System/Protocols/visa/Device/Scope/x/Devx";
+        discovered.ingest(&format!("{prefix}/device_type"), b"Oscilloscope");
+        discovered.ingest(&format!("{prefix}/presence_topic"), presence.as_bytes());
+        discovered.ingest(presence, br#"{"lastOnline":"2026-09-27T15:00:00.000Z","lastOffline":null,"lastDiscovered":null}"#);
+        let sighting = discovered.sighting(presence).expect("a sighting");
+        let inferred = fold(None, &crate::element::observe_sighting(&sighting), "APK:audio:");
         let r = resources_for(&inferred, &node().id, "1:0");
         assert_eq!(r.device["tags"]["apk.audio/direction-basis"], json!(["inferred"]));
         assert!(r.receiver.is_some(), "a scope is a destination");

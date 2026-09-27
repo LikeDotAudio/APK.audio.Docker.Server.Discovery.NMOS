@@ -16,8 +16,8 @@
 # later cannot silently adopt it — the failure that BLOCKED-PLAN-340.01 records
 # is the same class, a manifest whose resolution depends on what is above it.
 #
-# NO PATH DEPENDENCIES, AND THAT COSTS SOMETHING. `apkaudio-contracts` holds a
-# generated `DeviceRecord` and the broker-credential policy, and the house style
+# NO PATH DEPENDENCIES, AND THAT COSTS SOMETHING. `apkaudio-contracts` holds the
+# presence rule and the broker-credential policy, and the house style
 # (`APK:PODS/BareMetal/SRC/Cargo.toml`, signal 1) says a Generation-B crate
 # depends on it. This one cannot: the Dockerfile beside it builds with
 # `context: .` — because a bind mount whose source crosses a colon is refused by
@@ -25,8 +25,8 @@
 # uploaded. So the two things borrowed from contracts are restated here instead
 # of imported, each naming its twin:
 #
-#   src/element.rs   the DeviceRecord fields this bridge reads, as a PERMISSIVE
-#                    mirror. Twin: contracts/rust/src/gen/device_record.rs.
+#   src/discovered.rs  online <=> lastOnline later than lastOffline, read
+#                    permissively. Twin: contracts/rust/src/discovery_presence.rs.
 #   src/config.rs    APK_MQTT_USERNAME / APK_MQTT_PASSWORD.
 #                    Twin: contracts/rust/src/broker_auth.rs.
 #
