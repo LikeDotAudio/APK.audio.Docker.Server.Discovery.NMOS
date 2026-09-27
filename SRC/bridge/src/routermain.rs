@@ -46,8 +46,10 @@ nmos-router — the HP 3235's ports as IS-04 resources
 
 /// Where the map lives, relative to this crate. Committed beside its builder,
 /// because a builder whose input lives in a download folder cannot be re-run.
+/// The instrument library is `PODS/POD:THICK/INSTRUMENTS`, and the Router
+/// family's GUI files are in its `INSTRUMENT:Router/gui/`.
 const DEFAULT_CARDS: &str =
-    "../../../APK:BareMetal/SRC/Instruments:VISA/Router/Cards.json";
+    "../../../../POD:THICK/INSTRUMENTS/INSTRUMENT:Router/gui/Cards.json";
 
 fn main() -> ExitCode {
     let mut cards_path: Option<PathBuf> = None;
