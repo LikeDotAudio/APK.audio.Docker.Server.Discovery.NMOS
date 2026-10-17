@@ -1,15 +1,15 @@
-# PROTOCOL:discovery:NMOS — the consolidated NMOS bench. ONE CONTAINER IN THE
+# PROTOCOL.discovery.NMOS — the consolidated NMOS bench. ONE CONTAINER IN THE
 # PROTOCOLS POD (three under the `conformance` profile), not a stack of its own:
-# POD:protocols/Docker/docker-compose.yml `include:`s this file.
+# POD.protocols/Docker/docker-compose.yml `include:`s this file.
 #     ./'APK:PODS/APK:Docktor/K8/up.sh'                  # with the bench
 #     APK_NMOS_PROFILES=conformance ./'APK:PODS/APK:Docktor/K8/up.sh'
 #     xdg-open http://127.0.0.1:3208/            # the sandbox dashboard
 # THIS FILE ALONE still works and still lands in the pod's project:
-#     docker compose -f 'APK:PODS/POD:protocols/PROTOCOL:discovery:NMOS/Docker/docker-compose.yml' up -d --build
+#     docker compose -f 'APK:PODS/POD.protocols/PROTOCOL.discovery.NMOS/Docker/docker-compose.yml' up -d --build
 
 # ONE PROJECT WITH THE REST OF THE POD (`protocols`), so this container clumps
 # with the other protocol benches instead of opening a project of its own. The
-# pod root (POD:protocols/Docker/docker-compose.yml) `include:`s this file; the
+# pod root (POD.protocols/Docker/docker-compose.yml) `include:`s this file; the
 # name is repeated here so mounting THIS file alone lands in the same project.
 name: protocols
 services:
@@ -112,7 +112,7 @@ services:
       # resolved under it, which is the `lstat .../APK:PODS/APK:PODS` every
       # mount of this stack failed on.
       context: "../../../.."
-      dockerfile: "PODS/POD:protocols/PROTOCOL:discovery:NMOS/Docker/Dockerfile.facade"
+      dockerfile: "PODS/POD.protocols/PROTOCOL.discovery.NMOS/Docker/Dockerfile.facade"
     image: apkaudio-nmos-facade:local
     container_name: APK-NMOS-Facade
     restart: "no"

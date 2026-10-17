@@ -43,7 +43,7 @@
 //! THE FIELD NAMES BELOW ARE THE WIRE'S, NOT A DEVICE LIST. `manufacturer`,
 //! `model`, `serial` are what the hunters call their leaves; which hunter
 //! writes which is not recorded here, and a hunter written next year that uses
-//! the same words lands with no change. Twin: `PLUGIN:NETBOX/…/src/discovered.rs`.
+//! the same words lands with no change. Twin: `PLUGIN.NETBOX/…/src/discovered.rs`.
 
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -51,7 +51,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const DISCOVERY_ROOT: &str = "APK.audio/Discovery/";
 pub const PROTOCOLS_ROOT: &str = "APK.audio/System/Protocols/";
 /// The leaf the plugin runner writes under a hunter's `Device/…` prefix.
-/// Twin: `discovery/SRC/RUNNER/src/presence/mod.rs` `LINK_LEAF`.
+/// Twin: `DISCOVERY.Engine/SRC/RUNNER/src/presence/mod.rs` `LINK_LEAF`.
 pub const LINK_LEAF: &str = "presence_topic";
 
 /// Which wire leaves say which identity field, most specific first. The first
