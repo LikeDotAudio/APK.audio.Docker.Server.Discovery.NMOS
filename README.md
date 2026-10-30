@@ -78,6 +78,24 @@ Measured 2026-10-30:
 `Transmitter.md`, `AMWA_Testing_Deep_Dive.md`, `is12-next steps.wasm.md`. `Documentation/CONTRACTS.md`: what this stack
 reads from the bus and serves.
 
+## Where NMOS lives
+
+NMOS has one reference registry, two bus-side plugins and one front door in the shell. Each piece has one job.
+
+| Piece | Path | Its job |
+|---|---|---|
+| **This bench** | `PODS/POD.protocols/PROTOCOL.discovery.NMOS` | The reference registry (nmos-cpp IS-04 Registration + Query, IS-09), a mock node, `nmos-bridge` (the bus published as an NMOS node) and, under `conformance`, the AMWA suite. Our plugins and pages are tested against it. |
+| **PLUGIN.NMOS** (token `nmos`) | `PODS/POD.THICK/PLUGINS/PLUGIN.NMOS` | Bus side, discovery: browses mDNS for `_nmos-node`, `_nmos-query`, `_nmos-register(ation)`, `_nmos-system` and publishes one row per host:port. It finds who *advertises* NMOS on the LAN; it walks no API. |
+| **PLUGIN.NMOS_CONTROL** (token `nmos-control`) | `PODS/POD.THICK/PLUGINS/PLUGIN.NMOS_CONTROL` | Bus side, control: reads what is registered in an IS-04 Query API every 15 s and publishes one row per Device into the same table; carries the IS-04/IS-05 controller library. GETs only. |
+| **OS NMOS** — the front door | `PODS/POD.THIN/OS/NMOS` (frames `Softapps/HARDWARE_AND_NETWORK/NMOS.Server/crawler.html`) | Every port on the bench asked for `/x-nmos/` and walked to its resources, collated into one set of lists; test points; the AMWA catalogue. Gated on PLUGIN.NMOS by `pluginAlive` (banner only — the crawl itself needs no plugin). |
+| **OS Registry** (Forest, Trees, Ports) — the registry view | `PODS/POD.THIN/OS/Registry`, `Registry Trees`, `Registry Ports` | What the registry *holds*, read from the Query API on `:3211` and drawn three ways. This is the answer to "show me the NMOS registry". |
+| **OS NMOS Bridge** | `PODS/POD.THIN/OS/NMOS Bridge` (frames `NMOS.Server/bridge.html`) | One service, `nmos-bridge`, end to end: the bus it reads, its rules, its Node API on `:3218`, the registry it registers into, and what got lost between them. A diagnostic, not a second registry view. |
+| **Softapp NMOS.Server** | `PODS/POD.THIN/Softapps/HARDWARE_AND_NETWORK/NMOS.Server` | Holds the two pages above. Its launcher entry is a route to OS NMOS (`"route": "#/nmos-server"`); it has no page of its own. |
+
+The crawler and PLUGIN.NMOS do not duplicate each other. The crawler walks HTTP on one host's ports and sees resources; the plugin listens to mDNS across the LAN and sees advertisements. They meet only on the bench registry's own Query and Registration endpoints, which both report. PLUGIN.NMOS_CONTROL and OS Registry read the same Query API — one for the bus, one for a person.
+
+Removed by PLAN-3417.01: the NMOS.Server status page (`index.html`, which probed ports `8010–8014` that this stack does not publish) and the separate OS **NMOS Crawler** window (it framed the same `crawler.html` the OS NMOS window now frames).
+
 ## Philosophy
 
 What this stack actually does, and where:
