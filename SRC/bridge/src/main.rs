@@ -5,7 +5,6 @@
 //! ```text
 //!   cargo run --manifest-path 'PODS/POD.protocols/PROTOCOL.discovery.NMOS/SRC/bridge/Cargo.toml'
 //!   cargo run --manifest-path '…/bridge/Cargo.toml' -- --dry-run --for 10
-//!   ./.apk.scripts/check.sh nmos-bridge
 //! ```
 //!
 //! # What this owns

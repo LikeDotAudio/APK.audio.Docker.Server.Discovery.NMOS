@@ -7,7 +7,6 @@
 //!   cargo run --bin nmos-simulation -- --plan > plan.json
 //!   cargo run --bin nmos-simulation -- --for 30
 //!   cargo run --bin nmos-simulation -- --withdraw
-//!   ./.apk.scripts/check.sh nmos-simulation
 //! ```
 //!
 //! # What this owns

@@ -39,8 +39,8 @@
 [package]
 name = "apkaudio-nmos-bridge"
 # WHICH BINARY A BARE `cargo run` MEANS. Three bins live here and none of them
-# was the default, so `cargo run -- --dry-run` -- what `check.sh nmos-bridge`
-# runs once a broker answers -- died on "could not determine which binary to
+# was the default, so `cargo run -- --dry-run` -- what the old `check.sh
+# nmos-bridge` lane ran once a broker answered (retired in 2240c51e5) -- died on "could not determine which binary to
 # run" rather than on anything about the bridge. It has been ambiguous since
 # the second bin arrived; the third only made the error list one more name.
 default-run = "nmos-bridge"

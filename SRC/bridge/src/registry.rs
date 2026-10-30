@@ -173,7 +173,8 @@ mod tests {
     // What is testable without a registry is the SHAPE of what goes on the
     // wire, and that is what these assert. The live half — that a node
     // registered and stayed registered — is `nmos_rig.py`'s kind of question
-    // and belongs to `check.sh nmos-bridge`, which runs against the stack.
+    // and belonged to the old `check.sh nmos-bridge` lane, which ran against the
+    // stack (retired in 2240c51e5; nothing runs it now).
 
     #[test]
     fn the_registration_url_is_the_single_resource_endpoint() {
