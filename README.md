@@ -104,3 +104,7 @@ What this stack actually does, and where:
 
 No plans live here. Open work for this bench is on the ecosystem roadmap,
 `Documentation/🛣Roadmap/roadmap.htm` in the APK.audio repository.
+
+<!-- wiki:smoke -->
+**Smoke test** — ✅ PASS 2/2 since 2026-10-30 12:51 EDT — [results](Documentation/%F0%9F%A7%A9Manual%20and%20Artifacts/SMOKE.md)
+<!-- /wiki:smoke -->
