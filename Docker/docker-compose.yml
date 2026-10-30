@@ -64,7 +64,11 @@ services:
       - "127.0.0.1:3218:3218"     # DataBus Bridge Node API
       - "127.0.0.1:10641:10641"   # IS-09 System API
     healthcheck:
-      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:3211/x-nmos/query/v1.3/"]
+      # Both nmos-cpp processes, not only the Query API: a dead mock node behind a
+      # live registry was healthy (LOOSE-nmos-entrypoint-nmos-dev). The entrypoint
+      # also exits when either dies. The bridge (3218) restarts itself and is not
+      # probed, so a broker outage does not mark the NMOS bench unhealthy.
+      test: ["CMD-SHELL", "curl --fail --silent --output /dev/null http://localhost:3211/x-nmos/query/v1.3/ && curl --fail --silent --output /dev/null http://localhost:3212/x-nmos/node/v1.3/"]
       interval: 60s   # PLAN-3385.01: was 10s; a probe is a docker exec, most of an idle container's CPU
       start_interval: 5s   # fast while starting, so depends_on: service_healthy is not slowed
       timeout: 5s

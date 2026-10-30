@@ -41,9 +41,10 @@
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
-/// Where the sheet is, relative to the repository root.
-pub const MODEL_RELATIVE_PATH: &str =
-    "APK:PODS/POD:APK_THIN/APK:web:Frontend-Assets/SRC/APK:OS/Simulation/Bench.json";
+/// Where the sheet is, relative to the repository root. It moved with the pods
+/// (POD.THIN/OS is the one OS tree); the pre-pod `APK:PODS/POD:APK_THIN/…`
+/// spelling found nothing, so `nmos-simulation` without `--model` always failed.
+pub const MODEL_RELATIVE_PATH: &str = "PODS/POD.THIN/OS/Simulation/Bench.json";
 
 /// Which edge of the box a pin is on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

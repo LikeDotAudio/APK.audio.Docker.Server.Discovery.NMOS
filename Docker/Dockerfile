@@ -30,7 +30,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY ["conf/registry.json",    "/home/registry.json"]
 COPY ["conf/node.json",        "/home/node.json"]
-COPY ["conf/container-config", "/home/container-config"]
+# NO /home/container-config: that file configures rhastie/nmos-cpp's OWN
+# entrypoint, which this image replaces with entrypoint-nmos-dev.sh. Ours starts
+# no mosquitto (one broker per bench), POSTs to no switch, and keeps the labels.
 
 # Copy sandbox HTML files to nginx document root
 COPY ["sandbox/", "/var/www/html/"]

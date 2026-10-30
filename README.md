@@ -20,11 +20,13 @@ profile it adds the AMWA **NMOS Testing** suite and our controller-under-test **
 |---|---|---|---|
 | `NMOS-Dev` | `apkaudio-nmos:local`, Dockerfile target `nmos-dev` on `rhastie/nmos-cpp@sha256:c54c8de…` | 3208 sandbox · 3209 Settings · 3210 IS-04 Registration · 3211 Query · 3212 Node · 3213 Query WS · 3215 IS-05 + IS-08 · 3216 IS-07 · 3217 IS-07 WS · 3218 bridge Node API · 10641 IS-09 | registry + mock node (`how_many: 5`) + nginx + `nmos-bridge`. On networks `protocols` (aliases `nmos-registry`, `nmos-node`, `nmos-sandbox`, `nmos-bridge`) and `apk-audio_default` (to reach `broker`) |
 | `NMOS-Testing` | `nmos-testing:local`, target `nmos-testing` on `amwa/nmos-testing@sha256:99a411d…`, our `SRC/conf/UserConfig.py` | 5000 GUI/API · 5001 facade | `profiles: ["conformance"]` |
-| `APK-NMOS-Facade` | `apkaudio-nmos-facade:local`, `Docker/Dockerfile.facade` | — | the controller under test (`answer_the_suite 0.0.0.0 5001`); `profiles: ["conformance"]`, `restart: "no"`. **Its build does not resolve today** — see Testing |
+| `APK-NMOS-Facade` | `apkaudio-nmos-facade:local`, `Docker/Dockerfile.facade` | — | the controller under test (`answer_the_suite 0.0.0.0 5001`); `profiles: ["conformance"]`, `restart: "no"`. Built from the Discovery Engine workspace (`PLUGIN.NMOS_CONTROL/SRC`) |
 
 `SRC/entrypoint-nmos-dev.sh` (PID 1) starts mDNSResponder, nginx, `nmos-cpp-registry` (waits for the Query
-API), `nmos-cpp-node`, then `nmos-bridge` in a restart loop, and ends in `exec tail -f /dev/null`.
-Healthcheck: `GET :3211/x-nmos/query/v1.3/`.
+API), `nmos-cpp-node`, then `nmos-bridge` in a restart loop, and then stays up exactly as long as the registry and the
+mock node do: if either exits, the container exits non-zero and `restart: unless-stopped` brings the bench back.
+`APK_NMOS_NODE_HOST` / `APK_NMOS_NODE_BIND_HOST` from compose are honoured (defaults `nmos-bridge` / `0.0.0.0`).
+Healthcheck: `GET :3211/x-nmos/query/v1.3/` **and** `GET :3212/x-nmos/node/v1.3/`.
 
 ## The bridge (`SRC/bridge/`, crate `apkaudio-nmos-bridge`, edition 2024, its own workspace)
 
@@ -68,9 +70,11 @@ Measured 2026-10-30:
 - `cargo test --locked` in `SRC/bridge` — 103 passed.
 - `python3 SRC/nmos_tester.py` — exit 0 against the running `NMOS-Dev`.
 - `python3 SRC/paging_audit.py` — every resource stable across page sizes (117 receivers/flows, 118 sources).
-- `docker compose config -q` passes. The facade build, by reading: `Dockerfile.facade` copies
-  `PODS/POD.THICK/NODE.BareMetal/SRC` and builds `-p apkaudio-nmos-control` there, but that tree has no
-  `Cargo.toml` — the crate now lives in `PODS/POD.THICK/PLUGINS/PLUGIN.NMOS_CONTROL/SRC`.
+- `docker compose config -q` passes.
+- `docker build -f Docker/Dockerfile.facade .` from the APK.audio root — builds `answer_the_suite` from the
+  Discovery Engine workspace; the container answers on 5001.
+- `NMOS-Dev` image: killing `nmos-cpp-node` or `nmos-cpp-registry` exits the container with status 1.
+- `cargo run --bin nmos-simulation -- --dry-run` finds `PODS/POD.THIN/OS/Simulation/Bench.json`.
 
 ## Docs
 
