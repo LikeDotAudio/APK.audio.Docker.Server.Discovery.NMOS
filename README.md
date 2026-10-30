@@ -14,6 +14,8 @@ profile it adds the AMWA **NMOS Testing** suite and our controller-under-test **
 | **Compose project** | `protocols` — `PODS/POD.protocols/Docker/docker-compose.yml` `include:`s this stack's file |
 | **Pod** | `PODS/POD.protocols/` |
 
+**Wiki:** [Documentation/README.md](Documentation/README.md) — principles, architecture, delivery.
+
 ## What runs (`Docker/docker-compose.yml`)
 
 | Container | Image / target | Ports (all `127.0.0.1`) | What |

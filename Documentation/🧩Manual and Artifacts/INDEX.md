@@ -7,5 +7,6 @@ How to use it and how it is built.
 <!-- wiki:index -->
 | Page | What |
 |---|---|
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Architecture — PROTOCOL.discovery.NMOS |
 | [SMOKE.md](SMOKE.md) | Smoke test — PROTOCOL.discovery.NMOS |
 <!-- /wiki:index -->
