@@ -5,9 +5,9 @@
 
     python3 'PODS/POD.protocols/PROTOCOL.discovery.NMOS/SRC/nmos_rig.py' [--up]
 
-No root runner calls this: the old `check.sh nmos` / `nmos-rig` lanes were
-deleted with `.apk.scripts/` in 2240c51e5 and the root check.sh of today has no
-NMOS lane. This file's own exit status is the whole verdict.
+The root runs it as `./.apk.scripts/check.sh nmos-rig` (on ask: it grades the
+NMOS-Dev that is up and never starts one). This file's own exit status is the
+whole verdict.
 
 testSchema.md specifies an integration flow in five steps: registry up, mock
 node up pointed at it, confirm through the Query API that the node is indexed

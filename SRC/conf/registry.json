@@ -9,6 +9,7 @@
     "registration_port": 3210,
     "query_port": 3211,
     "query_ws_port": 3213,
+    "node_port": 3220,
     "system_port": 10641,
     "registration_expiry_interval": 12
 }

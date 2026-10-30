@@ -53,6 +53,11 @@ plans the HP 3235's ports as an IS-04 node, `--plan`/`--dry-run` only.
 3208 sandbox · 3209 Settings · 3210 IS-04 Registration · 3211 Query · 3212 Node · 3213 Query WS · 3215 IS-05 +
 IS-08 · 3216 IS-07 · 3217 IS-07 WS · 3218 bridge Node API · 10641 IS-09 · 5000/5001 suite (conformance).
 
+3212 is the MOCK node's Node API. The registry runs a Node API of its own, which nmos-cpp defaults to 3212
+too; in this one container the registry starts first and took it, the mock node logged `Address already in
+use`, and :3212 answered as the registry's never-expiring self-node (`nmos_rig.py` step 3 read its health as
+i64::MAX and failed). `registry.json` pins the registry's to 3220, unpublished.
+
 ## Files
 
 | Path | Role |
