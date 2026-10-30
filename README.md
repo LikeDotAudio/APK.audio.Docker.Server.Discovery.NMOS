@@ -62,8 +62,8 @@ cargo run --manifest-path PODS/POD.protocols/PROTOCOL.discovery.NMOS/SRC/bridge/
 | `nmos_rig.py` | The five steps of `testSchema.md` as assertions — **step 4 PATCHes a route onto a mock-node receiver** (`--up` starts the stack) |
 | `is0404.py` | Runs AMWA IS-04-04 (Controller) against the facade and compares with `is0404.baseline.json` (`--up`, `--set-baseline`, `--timeout`) |
 
-The scripts' docstrings still name `./.apk.scripts/check.sh` lanes (`nmos`, `nmos-rig`, `nmos-bridge`); that
-gate runner no longer exists, so run the files directly.
+No root gate runner calls these (the old `check.sh` NMOS lanes were deleted in 2240c51e5); run the
+files directly. Each one's exit status is its verdict.
 
 ## Testing
 

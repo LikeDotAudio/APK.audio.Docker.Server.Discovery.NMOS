@@ -3,9 +3,9 @@
 # MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 """AMWA `IS-04-04`, the Controller suite, run against this repository's controller.
 
-    python3 'APK:PODS/Server:Discovery:NMOS/SRC/is0404.py'
-    python3 'APK:PODS/Server:Discovery:NMOS/SRC/is0404.py' --up
-    python3 'APK:PODS/Server:Discovery:NMOS/SRC/is0404.py' --set-baseline
+    python3 'PODS/POD.protocols/PROTOCOL.discovery.NMOS/SRC/is0404.py'
+    python3 'PODS/POD.protocols/PROTOCOL.discovery.NMOS/SRC/is0404.py' --up
+    python3 'PODS/POD.protocols/PROTOCOL.discovery.NMOS/SRC/is0404.py' --set-baseline
 
 THIS FILE IS THE GATE AND THERE IS NOTHING ABOVE IT. It was written to be driven
 by a lane in the shell gate runner that this repository used to carry; that
@@ -97,8 +97,9 @@ FACADE_PORT = 5001
 FACADE_CONTAINER = "APK-NMOS-Facade"
 TESTING_CONTAINER = "NMOS-Testing"
 
-UP = ("docker compose -f 'APK:PODS/Server:Discovery:NMOS/Docker/docker-compose.yml' "
-      "up -d --build")
+# Derived from COMPOSE, not spelled: the spelled copy named
+# APK:PODS/Server:Discovery:NMOS long after the pod-root rename.
+UP = f"docker compose -f '{COMPOSE}' up -d --build"
 
 # Long enough for four tests whose per-question ceiling is 120 s and whose
 # `test_05` deliberately waits for a sender to come back -- 12.4 s to 51.0 s

@@ -35,5 +35,5 @@ receivers; a single unpaged `GET /receivers` returns ten of them and looks finis
 
 ## What holds this document to the tree
 
-`./.apk.scripts/check.sh nmos-rig`. Steps 1 and 3 of `testSchema.md` are the
+`python3 SRC/nmos_rig.py`, run by hand. Steps 1 and 3 of `testSchema.md` are the
 assertions that this registry exists, answers, and is holding what registered with it.

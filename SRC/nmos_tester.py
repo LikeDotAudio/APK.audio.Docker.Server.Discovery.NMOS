@@ -7,8 +7,8 @@
     python3 '…/nmos_tester.py' --registry http://10.0.0.9:3211 --path /x-nmos/query/v1.3/nodes
 
 THIS IS THE PROBE, NOT THE RIG: it answers "is anything listening and does it
-speak Query API". nmos_rig.py beside it is the five-step conformance flow that
-`check.sh nmos` runs. Reach for this one when the rig failed and you want the
+speak Query API". nmos_rig.py beside it is the five-step conformance flow (run it by
+hand; no root check.sh lane calls it any more). Reach for this one when the rig failed and you want the
 registry own words.
 The default is named here rather than read out of a config: the old version
 resolved a config.ini path that had not existed since the crate was renamed, and
@@ -21,6 +21,10 @@ import json
 import sys
 import urllib.error
 import urllib.request
+from pathlib import Path
+
+# The stack's compose file, from this file's place (SRC/ and Docker/ are siblings).
+COMPOSE = Path(__file__).resolve().parent.parent / "Docker" / "docker-compose.yml"
 
 # The Query API as docker-compose.yml publishes it. Spelled here and in
 # nmos_rig.py and nowhere else; conf/registry.json is what decides it.
@@ -47,8 +51,7 @@ def main():
         # A refused connection is the ordinary answer when the stack is down,
         # and the useful half of the message is what to type next.
         print(f"❌ [NMOS] {e}")
-        print("   docker compose -f 'APK:PODS/Server:Discovery:NMOS"
-              "/docker-compose.yml' up -d --build")
+        print(f"   docker compose -f '{COMPOSE}' up -d --build")
         return 1
 
     print(f"  ⮜ {status} {reason}")

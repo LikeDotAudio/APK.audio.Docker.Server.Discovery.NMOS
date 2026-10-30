@@ -61,4 +61,3 @@ the suite run against `SRC/is0404.baseline.json`.
   shell, not a supervisor; nginx dying is not noticed.
 - The bridge restates the presence rule and broker-auth policy of crates it cannot depend on (no path
   dependency from this build context) — `SRC/bridge/src/discovered.rs`, `config.rs`; the twins can drift.
-- The Python tools' docstrings still name `./.apk.scripts/check.sh` lanes that no longer exist.

@@ -35,5 +35,5 @@ SDP — `nmos-cpp` carries the string *"MXL does not use a transport_file"* — 
 
 ## What holds this document to the tree
 
-`./.apk.scripts/check.sh nmos-rig`. Steps 2, 4 and 5 of `testSchema.md` are the
+`python3 SRC/nmos_rig.py`, run by hand. Steps 2, 4 and 5 of `testSchema.md` are the
 assertions that this node exists, registered, accepted a route, and adopted it.

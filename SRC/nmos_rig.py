@@ -4,7 +4,10 @@
 """The five steps of testSchema.md, each one asserting rather than printing.
 
     python3 'PODS/POD.protocols/PROTOCOL.discovery.NMOS/SRC/nmos_rig.py' [--up]
-    ./.apk.scripts/check.sh nmos
+
+No root runner calls this: the old `check.sh nmos` / `nmos-rig` lanes were
+deleted with `.apk.scripts/` in 2240c51e5 and the root check.sh of today has no
+NMOS lane. This file's own exit status is the whole verdict.
 
 testSchema.md specifies an integration flow in five steps: registry up, mock
 node up pointed at it, confirm through the Query API that the node is indexed
@@ -356,11 +359,9 @@ def main():
         prog="nmos_rig",
         description="testSchema.md's five steps, asserted.")
     ap.add_argument("--up", action="store_true",
-                    help="build and start the compose stack first. Opt-in by "
-                         "hand -- a verifier that starts daemons changes what "
-                         "it measures -- but `check.sh nmos-rig` passes it, "
-                         "because a lane that only runs when this stack was "
-                         "edited owes an answer rather than a skip")
+                    help="build and start the compose stack first. Opt-in "
+                         "by hand -- a verifier that starts daemons changes "
+                         "what it measures")
     args = ap.parse_args()
 
     print("\033[1mNMOS rig — testSchema.md\033[0m")

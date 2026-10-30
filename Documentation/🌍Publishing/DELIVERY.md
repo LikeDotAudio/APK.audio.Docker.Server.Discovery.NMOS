@@ -38,7 +38,7 @@ Smoke (`.apk.scripts/smoke.py`): see [SMOKE.md](../%F0%9F%A7%A9Manual%20and%20Ar
 
 ## Not automated
 
-- No CI workflow in this repository; `cargo test` and the Python tools are run by hand (the old
-  `.apk.scripts/check.sh` lanes their docstrings name are gone).
+- No CI workflow in this repository; `cargo test` and the Python tools are run by hand (no root
+  `check.sh` lane calls them).
 - The conformance run and its baseline (`is0404.baseline.json`) are refreshed by hand.
 - Nothing rebuilds `NMOS-Dev` or the facade when this repo or `PLUGIN.NMOS_CONTROL` changes.

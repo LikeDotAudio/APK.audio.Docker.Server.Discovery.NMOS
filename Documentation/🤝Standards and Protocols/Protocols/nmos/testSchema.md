@@ -20,8 +20,8 @@ directory and nothing here had ever run. The scripts are gone and the containers
 
 The five steps below are one script —
 `nmos_rig.py` — and each one
-**asserts**. `./.apk.scripts/check.sh nmos-rig` is the gate; its exit code means what this document
-says it means.
+**asserts**. `python3 SRC/nmos_rig.py` is the gate (run by hand; no root lane calls it); its exit
+code means what this document says it means.
 
 1. **Infrastructure spin-up**: the `nmos-cpp-registry` container answers its Query API on 3211.
    Registration is on 3210, the query WebSocket on 3213, IS-09 System on 10641.
