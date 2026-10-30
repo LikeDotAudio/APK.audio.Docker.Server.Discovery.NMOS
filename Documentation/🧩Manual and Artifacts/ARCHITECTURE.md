@@ -58,6 +58,12 @@ too; in this one container the registry starts first and took it, the mock node 
 use`, and :3212 answered as the registry's never-expiring self-node (`nmos_rig.py` step 3 read its health as
 i64::MAX and failed). `registry.json` pins the registry's to 3220, unpublished.
 
+The mock node also serves a Settings API, a Logging API and an IS-12 control WebSocket, which nmos-cpp
+defaults to 3209, 5106 and 3218 — the registry's Settings and Logging ports and the bridge's Node API. The
+node lost both `asio listen` races (`Address already in use` twice at startup) and raced the bridge for 3218.
+`node.json` pins them to 3223, 5107 and 3224, unpublished. In the container every nmos-cpp port is now
+distinct: `ss -ltnp` shows each one held by exactly the process it belongs to.
+
 ## Files
 
 | Path | Role |

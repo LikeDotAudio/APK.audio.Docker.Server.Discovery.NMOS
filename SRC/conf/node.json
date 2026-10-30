@@ -13,5 +13,8 @@
     "events_port": 3216,
     "events_ws_port": 3217,
     "channelmapping_port": 3215,
+    "settings_port": 3223,
+    "logging_port": 5107,
+    "control_protocol_ws_port": 3224,
     "activate_senders": true
 }
