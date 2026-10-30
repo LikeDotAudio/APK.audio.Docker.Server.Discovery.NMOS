@@ -2,11 +2,11 @@
 # ONE image, one process: apkaudio-nmos-control Testing Façade, standing in the
 # `nmos` network so the AMWA IS-04-04 Controller suite can POST questions at it.
 # WHY A SEPARATE Dockerfile AND NOT A FIFTH TARGET: the build CONTEXT differs and
-# nothing else does. The four targets beside it build `context: .`; this crate is
-# a member of the APK:BareMetal cargo workspace and reaches apkaudio-contracts
-# through ../../contracts/rust, so this one builds the REPO ROOT and inherits the
-# root .dockerignore that keeps node_modules and target/ off the wire (303 MB
-# becomes ~18 MB). Merging the files would mean the repo root for all five.
+# nothing else does. The targets beside it build `context: ../SRC`; this crate
+# lives in PODS/POD.THICK/PLUGINS/PLUGIN.NMOS_CONTROL/SRC and is a member of the
+# Discovery Engine cargo workspace (PODS/POD.THICK/DISCOVERY.Engine/SRC), so this
+# one builds the REPO ROOT and inherits the root .dockerignore that keeps
+# node_modules and target/ off the wire.
 # WHY THE CONTROLLER IS IN THE NETWORK AT ALL, as a measurement: a façade
 # listening on the HOST at 0.0.0.0:5099 was curl-ed from inside NMOS-Testing at
 # the bridge gateway 172.18.0.1 and TIMED OUT (curl exit 28) — this bench
@@ -22,29 +22,35 @@
 FROM rust:1.94-slim-bookworm AS facade-build
 
 # NOT the default <workspace>/target: cargo puts <target-dir>/*/deps on
-# LD_LIBRARY_PATH before running anything it built, and the workspace sits under
-# a path containing a colon — that variable separator — so the build dies with
-# "failed to join paths from $LD_LIBRARY_PATH together".
+# LD_LIBRARY_PATH before running anything it built, and a workspace under a path
+# containing a colon (that variable's separator) dies with "failed to join paths".
 ENV CARGO_TARGET_DIR=/build/target
 
 WORKDIR /src
 
-# SOURCE AND DESTINATION ARE THE SAME NAME: the workspace lands at the path it
-# has in a checkout, so ../../contracts/rust resolves inside the image exactly as
-# it does on disk and a crate that moves needs no edit here.
+# THE SAME TREES THE DISCOVERY ENGINE IMAGE COPIES, AT THE PATHS THEY HAVE IN A
+# CHECKOUT (DISCOVERY.Engine/Docker/Dockerfile): cargo resolves every workspace
+# member's manifest before it builds one package, so the whole member set has to
+# be present, and the relative `path =` dependencies resolve unedited. This used
+# to COPY PODS/POD.THICK/NODE.BareMetal/SRC and build there — a tree with no
+# Cargo.toml since the crate moved to PLUGIN.NMOS_CONTROL, so the facade could
+# not build at all (LOOSE-discovery-nmos-dockerfile-facade).
 COPY ["rust-toolchain.toml", "/src/"]
-COPY ["PODS/POD.THICK/NODE.BareMetal/SRC", "/src/APK:DOCKERS/APK:BareMetal"]
-# SRC/contracts is a symlink to ../../../contracts. From where the workspace lands
-# above, that resolves to /contracts, so the repo-root tree goes exactly there.
-COPY ["contracts", "/contracts"]
+COPY ["contracts/rust",   "/src/PODS/POD.THICK/NODE.BareMetal/SRC/contracts/rust"]
+COPY ["contracts/tokens", "/src/PODS/POD.THICK/NODE.BareMetal/SRC/contracts/tokens"]
+COPY ["PODS/POD.THICK/LIBRARY",               "/src/PODS/POD.THICK/LIBRARY"]
+COPY ["PODS/POD.THICK/INSTRUMENTS",           "/src/PODS/POD.THICK/INSTRUMENTS"]
+COPY ["PODS/POD.THICK/DATA/DATA.ESP32/SRC",   "/src/PODS/POD.THICK/DATA/DATA.ESP32/SRC"]
+COPY ["PODS/POD.THICK/DATA/DATA.NETWORK/SRC", "/src/PODS/POD.THICK/DATA/DATA.NETWORK/SRC"]
+COPY ["PODS/POD.THICK/PLUGINS",               "/src/PODS/POD.THICK/PLUGINS"]
+COPY ["PODS/POD.THICK/DISCOVERY.Engine/SRC",  "/src/PODS/POD.THICK/DISCOVERY.Engine/SRC"]
 
-WORKDIR "/src/APK:DOCKERS/APK:BareMetal"
-
-# AN EXAMPLE, NOT A BINARY, and that is the crate own ruling:
+# AN EXAMPLE, NOT A BINARY, and that is the crate's own ruling:
 # examples/answer_the_suite.rs says a test that passes silently when the rig is
 # down is worse than no test, so the end-to-end half of this crate is an example
 # every time.
-RUN cargo build --release --locked -p apkaudio-nmos-control --example answer_the_suite
+RUN cargo build --release --locked -p apkaudio-nmos-control --example answer_the_suite \
+      --manifest-path "PODS/POD.THICK/DISCOVERY.Engine/SRC/Cargo.toml"
 
 FROM debian:bookworm-slim AS facade
 RUN apt-get update \
