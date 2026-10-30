@@ -8,7 +8,7 @@ Device) for testing purposes.
 ## Implementation: the `nmos-node` container
 
 The mock device is the `nmos-node` service of
-`APK:DOCKERS/Server:Discovery:NMOS/` —
+`PODS/POD.protocols/PROTOCOL.discovery.NMOS/` —
 the same `rhastie/nmos-cpp` image as the registry, with `RUN_NODE=TRUE`, which is the one switch
 that selects `nmos-cpp-node` over `nmos-cpp-registry` inside it. Its settings are
 `conf/node.json`: the Node

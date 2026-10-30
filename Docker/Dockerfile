@@ -1,4 +1,4 @@
-# APK:PODS/Server:Discovery:NMOS — Consolidated NMOS Dev bench container.
+# PODS/POD.protocols/PROTOCOL.discovery.NMOS — Consolidated NMOS Dev bench container.
 
 # ---------------------------------------------------------------------------
 # 1. Rust build stage for apkaudio-nmos-bridge

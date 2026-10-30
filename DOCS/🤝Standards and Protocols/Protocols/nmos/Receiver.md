@@ -8,7 +8,7 @@ for testing purposes.
 ## Implementation: the `nmos-registry` container
 
 The test registry is the `nmos-registry` service of
-`APK:DOCKERS/Server:Discovery:NMOS/` —
+`PODS/POD.protocols/PROTOCOL.discovery.NMOS/` —
 Sony's `nmos-cpp-registry`, taken as the published `rhastie/nmos-cpp` image and pinned by digest
 rather than built from source. It provides the IS-04 Registration API on 3210, the Query API on 3211
 and its WebSocket on 3213, and the IS-09 System API on 10641. Its settings are

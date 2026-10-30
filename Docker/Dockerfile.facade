@@ -1,4 +1,4 @@
-# Server:Discovery:NMOS/Docker/Dockerfile.facade — the controller under test.
+# PODS/POD.protocols/PROTOCOL.discovery.NMOS/Docker/Dockerfile.facade — the controller under test.
 # ONE image, one process: apkaudio-nmos-control Testing Façade, standing in the
 # `nmos` network so the AMWA IS-04-04 Controller suite can POST questions at it.
 # WHY A SEPARATE Dockerfile AND NOT A FIFTH TARGET: the build CONTEXT differs and

@@ -3,7 +3,7 @@
 # MIT Licence. Full text in LICENSE at the root.
 """One question over HTTP: is there an NMOS registry there, and what is in it?
 
-    python3 'APK:PODS/Server:Discovery:NMOS/SRC/nmos_tester.py'
+    python3 'PODS/POD.protocols/PROTOCOL.discovery.NMOS/SRC/nmos_tester.py'
     python3 '…/nmos_tester.py' --registry http://10.0.0.9:3211 --path /x-nmos/query/v1.3/nodes
 
 THIS IS THE PROBE, NOT THE RIG: it answers "is anything listening and does it

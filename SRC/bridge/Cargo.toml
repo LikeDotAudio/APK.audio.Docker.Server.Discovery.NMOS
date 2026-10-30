@@ -5,8 +5,9 @@
 # APK.audio component: a registry, a mock node and the AMWA conformance suite
 # are the SPECIFICATION's furniture, and grouping them with our own containers
 # is what makes a reader take the mock node for a device we ship. This crate is
-# the exception and it is named like one — `apkaudio-` prefix, `APK-NMOS-Bridge`
-# container, `APK:audio:` on every label it writes. It lives here because what it
+# the exception and it is named like one — `apkaudio-` prefix, `APK:audio:` on
+# every label it writes. (It once had its own `APK-NMOS-Bridge` container; it now
+# runs as a background process inside the consolidated `NMOS-Dev`.) It lives here because what it
 # is ABOUT is NMOS, and it needs the registry three lines away from it.
 #
 # A WORKSPACE OF ITS OWN. The empty `[workspace]` table below is not decoration.

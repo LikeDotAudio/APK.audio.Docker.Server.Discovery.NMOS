@@ -1,0 +1,106 @@
+# 🛰️ PROTOCOL.discovery.NMOS — the NMOS bench
+
+The AMWA NMOS specification bench in one container, `NMOS-Dev`: an nmos-cpp **registry** (IS-04
+Registration + Query, IS-09 System), an nmos-cpp **mock node** (IS-04 Node, IS-05, IS-07, IS-08), an nginx
+**sandbox dashboard**, and our **`nmos-bridge`** — the DataBus published as an NMOS node. Under the `conformance`
+profile it adds the AMWA **NMOS Testing** suite and our controller-under-test **facade**.
+
+| | |
+|---|---|
+| **Family** | PROTOCOL — how devices talk |
+| **Category** | Protocol bench: third-party NMOS registry/node/test suite (pinned by digest) + one APK.audio crate (`apkaudio-nmos-bridge`, Rust) + Python probes |
+| **Pipeline Stage** | Discovery — what the bus carries, registered as IS-04 resources; and the reference registry our NMOS plugins are tested against |
+| **Web Portal Entry** | `http://127.0.0.1:3208/` — sandbox dashboard (`SRC/sandbox/index.html`); conformance GUI `http://127.0.0.1:5000/` |
+| **Compose project** | `protocols` — `PODS/POD.protocols/Docker/docker-compose.yml` `include:`s this stack's file |
+| **Pod** | `PODS/POD.protocols/` |
+
+## What runs (`Docker/docker-compose.yml`)
+
+| Container | Image / target | Ports (all `127.0.0.1`) | What |
+|---|---|---|---|
+| `NMOS-Dev` | `apkaudio-nmos:local`, Dockerfile target `nmos-dev` on `rhastie/nmos-cpp@sha256:c54c8de…` | 3208 sandbox · 3209 Settings · 3210 IS-04 Registration · 3211 Query · 3212 Node · 3213 Query WS · 3215 IS-05 + IS-08 · 3216 IS-07 · 3217 IS-07 WS · 3218 bridge Node API · 10641 IS-09 | registry + mock node (`how_many: 5`) + nginx + `nmos-bridge`. On networks `protocols` (aliases `nmos-registry`, `nmos-node`, `nmos-sandbox`, `nmos-bridge`) and `apk-audio_default` (to reach `broker`) |
+| `NMOS-Testing` | `nmos-testing:local`, target `nmos-testing` on `amwa/nmos-testing@sha256:99a411d…`, our `SRC/conf/UserConfig.py` | 5000 GUI/API · 5001 facade | `profiles: ["conformance"]` |
+| `APK-NMOS-Facade` | `apkaudio-nmos-facade:local`, `Docker/Dockerfile.facade` | — | the controller under test (`answer_the_suite 0.0.0.0 5001`); `profiles: ["conformance"]`, `restart: "no"`. **Its build does not resolve today** — see Testing |
+
+`SRC/entrypoint-nmos-dev.sh` (PID 1) starts mDNSResponder, nginx, `nmos-cpp-registry` (waits for the Query
+API), `nmos-cpp-node`, then `nmos-bridge` in a restart loop, and ends in `exec tail -f /dev/null`.
+Healthcheck: `GET :3211/x-nmos/query/v1.3/`.
+
+## The bridge (`SRC/bridge/`, crate `apkaudio-nmos-bridge`, edition 2024, its own workspace)
+
+| Binary | What |
+|---|---|
+| `nmos-bridge` (default) | Subscribes to the bus (`APK.audio/Discovery/{protocol}/{deviceId}`, `APK.audio/System/BareMetal/…`, `APK.audio/System/Protocols/{proto}/Device/…`) and registers one NMOS Device `APK:audio:…` with a Sender and a Receiver per element. Read-only Node API on 3218; never publishes to the bus; never registers itself. UUIDv5 ids, so a restart re-registers the same resources. Elements go stale at 90 s, are forgotten at 300 s; 2 s heartbeat. The one binary the container runs |
+| `nmos-simulation` | Registers what is drawn on `Simulation/Bench.json` under its own node (3219), tagged `apk.audio/simulated`. Not started by the container |
+| `nmos-router` | The HP 3235's ports as an IS-04 node — `--plan` and `--dry-run` only; registers nothing |
+
+Config: `SRC/bridge/config.ini` (`[nmos-bridge]`, `[nmos-simulation]`), overridden by `MQTT_HOST`/`APK_MQTT_HOST`,
+`APK_NMOS_REGISTRY_HOST`/`_PORT`, `APK_NMOS_NODE_BIND_HOST`, `APK_NMOS_NODE_HOST`, `APK_NMOS_NODE_PORT`,
+`APK_MQTT_USERNAME`/`_PASSWORD`.
+
+## Run
+
+```sh
+./PODS/POD.manager/MANAGER.Docktor/K8/up.sh                                   # with the bench
+APK_NMOS_PROFILES=conformance ./PODS/POD.manager/MANAGER.Docktor/K8/up.sh     # plus the AMWA suite
+APKAUDIO_REPO="$PWD" docker compose -f PODS/POD.protocols/PROTOCOL.discovery.NMOS/Docker/docker-compose.yml up -d --build
+xdg-open http://127.0.0.1:3208/
+python3 PODS/POD.protocols/PROTOCOL.discovery.NMOS/SRC/nmos_tester.py         # is a registry there, what is in it
+cargo run --manifest-path PODS/POD.protocols/PROTOCOL.discovery.NMOS/SRC/bridge/Cargo.toml -- --dry-run --for 10
+```
+
+## Python tools (`SRC/`)
+
+| File | What |
+|---|---|
+| `nmos_tester.py` | The probe: `GET` the Query API (`--registry`, `--path`, `--timeout`) |
+| `paging_audit.py` | Asserts every resource returns the same total at every page size (`--query`) |
+| `nmos_rig.py` | The five steps of `testSchema.md` as assertions — **step 4 PATCHes a route onto a mock-node receiver** (`--up` starts the stack) |
+| `is0404.py` | Runs AMWA IS-04-04 (Controller) against the facade and compares with `is0404.baseline.json` (`--up`, `--set-baseline`, `--timeout`) |
+
+The scripts' docstrings still name `./.apk.scripts/check.sh` lanes (`nmos`, `nmos-rig`, `nmos-bridge`); that
+gate runner no longer exists, so run the files directly.
+
+## Testing
+
+Measured 2026-10-30:
+
+- `cargo test --locked` in `SRC/bridge` — 103 passed.
+- `python3 SRC/nmos_tester.py` — exit 0 against the running `NMOS-Dev`.
+- `python3 SRC/paging_audit.py` — every resource stable across page sizes (117 receivers/flows, 118 sources).
+- `docker compose config -q` passes. The facade build, by reading: `Dockerfile.facade` copies
+  `PODS/POD.THICK/NODE.BareMetal/SRC` and builds `-p apkaudio-nmos-control` there, but that tree has no
+  `Cargo.toml` — the crate now lives in `PODS/POD.THICK/PLUGINS/PLUGIN.NMOS_CONTROL/SRC`.
+
+## Docs
+
+`DOCS/🤝Standards and Protocols/Protocols/nmos/`: `testSchema.md` (the five-step flow), `Receiver.md`,
+`Transmitter.md`, `AMWA_Testing_Deep_Dive.md`, `is12-next steps.wasm.md`. `DOCS/CONTRACTS.md`: what this stack
+reads from the bus and serves.
+
+## Philosophy
+
+What this stack actually does, and where:
+
+- **The specification's furniture is not ours; the one thing that is, is named so.** Registry, mock node and
+  suite are upstream images pinned **by digest**, never by tag; our crate carries the `apkaudio-` prefix and
+  `APK:audio:` on every label —
+  `Docker/Dockerfile`, `SRC/bridge/Cargo.toml`.
+- **The bridge reads; it never writes.** No bus publish, no IS-05 control, a read-only Node API, and it cannot
+  register itself because it reads only device topic roots — `SRC/bridge/src/main.rs`, `nodeapi.rs`, `element.rs`.
+- **Identity is derived, not minted.** UUIDv5 from the element's bus identity, so restarts do not duplicate
+  resources; `nmos-router` refuses to register until its derivation is proved offline —
+  `SRC/bridge/src/ids.rs`, `routermain.rs`.
+- **Trust decays.** Elements unseen for 90 s are stale and for 300 s forgotten — `SRC/bridge/config.ini`.
+- **Restated contracts say whose twin they are.** No path dependency is possible from this build context, so
+  the presence rule and broker-auth policy are restated with their twins named —
+  `SRC/bridge/src/discovered.rs`, `config.rs`, Cargo header.
+- **Optional weight is a profile** (Dockers law 5): the AMWA suite and the facade are `conformance` only.
+- **No auth, so loopback only.** Every published port is `127.0.0.1` — compose `ports:`.
+- **Assert, don't print.** The rig and the paging audit exit non-zero naming what disagreed —
+  `SRC/nmos_rig.py`, `SRC/paging_audit.py`.
+
+## Roadmap
+
+No plans live here. Open work for this bench is on the ecosystem roadmap,
+`Documentation/🛣Roadmap/roadmap.htm` in the APK.audio repository.

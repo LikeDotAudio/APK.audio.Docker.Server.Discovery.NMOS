@@ -5,11 +5,11 @@
 This schema defines the integration test boundary between the NMOS test rig and the APK.audio core.
 
 **The rig is four containers, and it is in the repository.** It is
-`APK:DOCKERS/Server:Discovery:NMOS/` —
+`PODS/POD.protocols/PROTOCOL.discovery.NMOS/` —
 an `nmos-cpp` registry, an `nmos-cpp` mock node, the AMWA NMOS Testing Tool and a dashboard, each
 pinned by image digest and published on the loopback interface only.
 
-    docker compose -f 'APK:DOCKERS/Server:Discovery:NMOS/Docker/docker-compose.yml' up -d --build
+    docker compose -f 'PODS/POD.protocols/PROTOCOL.discovery.NMOS/Docker/docker-compose.yml' up -d --build
 
 Until 2026-09-04 this document described a `nmos-cpp-master` source tree built by five runner
 scripts beside this file. That tree was never in this repository, so all five failed on a missing

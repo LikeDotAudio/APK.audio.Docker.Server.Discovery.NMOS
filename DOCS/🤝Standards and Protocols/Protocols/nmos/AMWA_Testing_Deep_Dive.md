@@ -72,7 +72,7 @@ The AMWA Testing tool exposes its own REST API, allowing us to trigger test suit
 5. **Assertion**: CI passes if all mandatory AMWA tests return `Pass`, and fails if any return `Fail`.
 
 ### 3. Transition Strategy
-- **Phase 1**: Utilize `nmos-cpp-registry` and `nmos-cpp-node` to ensure APK.audio's foundational HTTP/JSON logic is functional. **Not current and not started** — there is no HTTP client in the crate to exercise. The rig itself is built and running (`APK:DOCKERS/Server:Discovery:NMOS/`); what it has nothing to grade is the client.
+- **Phase 1**: Utilize `nmos-cpp-registry` and `nmos-cpp-node` to ensure APK.audio's foundational HTTP/JSON logic is functional. **Not current and not started** — there is no HTTP client in the crate to exercise. The rig itself is built and running (`PODS/POD.protocols/PROTOCOL.discovery.NMOS/`); what it has nothing to grade is the client.
 - **Phase 2**: Introduce `nmos-testing` locally. Developers run the tool via the web UI (port 5000) and manually trigger APK.audio routing commands to see AMWA's compliance scores.
 - **Phase 3**: Implement "Fully Automated Testing of Controllers". Replace the `nmos-cpp` fixtures in CI with headless `nmos-testing` API calls to achieve continuous compliance.
 
