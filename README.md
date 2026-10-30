@@ -74,8 +74,8 @@ Measured 2026-10-30:
 
 ## Docs
 
-`DOCS/🤝Standards and Protocols/Protocols/nmos/`: `testSchema.md` (the five-step flow), `Receiver.md`,
-`Transmitter.md`, `AMWA_Testing_Deep_Dive.md`, `is12-next steps.wasm.md`. `DOCS/CONTRACTS.md`: what this stack
+`Documentation/🤝Standards and Protocols/Protocols/nmos/`: `testSchema.md` (the five-step flow), `Receiver.md`,
+`Transmitter.md`, `AMWA_Testing_Deep_Dive.md`, `is12-next steps.wasm.md`. `Documentation/CONTRACTS.md`: what this stack
 reads from the bus and serves.
 
 ## Philosophy
