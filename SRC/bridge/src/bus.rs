@@ -6,13 +6,15 @@
 //! the credentials (the contract's `broker_auth`, via `Config::credentials`) and
 //! the mapping from the domain's [`Delivery`] to a QoS. `element.rs` decides
 //! WHAT to read and how it must be delivered; this decides how that is spelled
-//! for rumqttc. The SDK's `apk_plugin_runner::session::Session` is the house
-//! constructor, but it is not in the `sdk-v0.5` tag this standalone crate
-//! pins — at the next SDK tag this file becomes a call to it.
+//! for rumqttc. The session itself is the SDK's house constructor,
+//! `apk_plugin_runner::session::Session` (sdk-v0.7): it decides the client id
+//! (`apk-nmos-bridge-<node>-<pid>-<nonce>`, unique per node and process, so two
+//! benches on one broker no longer evict each other), keep-alive 30 s and the
+//! request-queue capacity.
 
 use crate::config::Config;
 use crate::element::{self, Delivery};
-use std::time::Duration;
+use apk_plugin_runner::session::Session;
 
 pub use rumqttc::{Client, Connection, Event, Packet};
 
@@ -24,19 +26,15 @@ pub fn qos(delivery: Delivery) -> rumqttc::QoS {
     }
 }
 
-/// One session for this process: `apkaudio-nmos-bridge-<pid>`, keep-alive 30 s,
-/// the contract's credentials when both are set.
+/// One session for this process, built by the SDK's [`Session`]: its client id,
+/// keep-alive 30 s, capacity 64, and the contract's credentials (`Config::credentials`,
+/// i.e. `broker_auth`) when both are set.
 pub fn connect(config: &Config) -> (Client, Connection) {
-    let mut options = rumqttc::MqttOptions::new(
-        format!("apkaudio-nmos-bridge-{}", std::process::id()),
-        &config.broker_host,
-        config.broker_port,
-    );
-    options.set_keep_alive(Duration::from_secs(30));
-    if let Some((username, password)) = config.credentials() {
-        options.set_credentials(username, password);
-    }
-    rumqttc::Client::new(options, 64)
+    Session::new("nmos", "bridge")
+        .to(&config.broker_host, config.broker_port)
+        .capacity(64)
+        .credentials(config.credentials())
+        .connect()
 }
 
 /// Every subscription, made again on each ConnAck (they do not survive a

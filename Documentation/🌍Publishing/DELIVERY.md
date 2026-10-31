@@ -55,7 +55,9 @@ Smoke (`.apk.scripts/smoke.py`): see [SMOKE.md](../%F0%9F%A7%A9Manual%20and%20Ar
   Measured 2026-10-31: `cargo test --locked` 109 passed against `sdk-v0.7`.
 - **MQTT client out of domain code** — new `SRC/bridge/src/bus.rs` (session options, credentials, QoS mapping,
   subscribe-on-ConnAck); `element.rs` returns a domain `Delivery`. The runner's `Session` was not in `sdk-v0.5`;
-  `sdk-v0.7` (pinned now) has it (`runner/src/session.rs`), and `bus.rs` has not adopted it yet. Verified by unit tests.
+  `sdk-v0.7` (pinned now) has it, and since 2026-10-31 (LOOSE-sdk-v07-adoptions) `bus::connect` is
+  `Session::new("nmos", "bridge")`: the client id is the SDK's `apk-nmos-bridge-<node>-<pid>-<nonce>` instead of
+  `apkaudio-nmos-bridge-<pid>` (pid 1 in every container). Verified: `cargo test --locked` 109 passed.
 - **One command for the checks** — new `SRC/test.sh` (cargo test --locked, Python tools, compose config,
   docker build). No CI workflow (house rule). `is0404.py` needs the conformance profile up and stays a hand run.
   Verified: exit 0.
