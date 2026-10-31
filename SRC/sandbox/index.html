@@ -18,27 +18,19 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>🎛️ NMOS Bench</title>
+<link rel="stylesheet" href="vendor/apk-contracts/apk-tokens.css">
 <style>
-  /* THE TONES ARE NOT THIS PAGE'S TO PICK. `--good` and `--bad` are the hexes of
-     `APK:PODS/APK:BareMetal/SRC/contracts/tokens/state.json`, hex for hex; this
-     page draws two answers -- a registry answered or it did not -- so it says
-     nothing amber and declares no `--warn`. TWO SENTENCES, and both hold: a
-     bench sandbox is not a liveness renderer, which is why it owes the token no
-     word list; and the tones it DOES draw are the token's, which is now
-     CHECKED. It is ruled PALETTE_IS_TOKEN in `check_state_words.py` under the
-     declared-subset form `("reason", ("good", "dead"))` -- adding a `--warn`
-     nothing on this page reads, only to satisfy a gate, is the dead code
-     CLAUDE.md §7 forbids. That subset is not a way to look away: carrying
-     `#d29922` after declaring it unused FAILS, and the near-miss half still
-     measures every colour here against all three tones, which is how a fourth
-     green would be caught on a page that declares no green. It shipped exactly
-     that (`#3fb950`, 10.35 dE) while it was ruled PALETTE_NOT_STATE, where
-     nothing looked. PLAN-627.01 repaired it; PLAN-916.01 made it enforceable.
-     Change these only when the token changes -- the lane now says so too. */
+  /* THE TONES ARE NOT THIS PAGE'S TO PICK. `--good` and `--bad` read the token
+     itself (contracts/tokens/state.json, through the vendored
+     vendor/apk-contracts/apk-tokens.css that `check.sh webtokens` holds to its
+     source). This page draws two answers -- a registry answered or it did not --
+     so it says nothing amber and declares no `--warn`. A bench sandbox is not a
+     liveness renderer, so it owes the token no word list; the tones it DOES draw
+     are the token's and cannot drift from it (check.sh brand counts any spelling). */
   :root {
     --bg: #0d1117; --panel: #161b22; --line: #30363d;
     --ink: #c9d1d9; --dim: #8b949e; --white: #ffffff;
-    --accent: #58a6ff; --good: #2ea043; --bad: #f85149;
+    --accent: #58a6ff; --good: var(--apk-state-good); --bad: var(--apk-state-dead);
   }
   * { box-sizing: border-box; }
   body {
