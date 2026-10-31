@@ -27,7 +27,7 @@ The OS pages that read this registry (OS Registry, OS NMOS, OS NMOS Bridge) ship
 
 ```sh
 SRC/test.sh [--no-docker]                            # every check below that needs no bench, one command
-cd SRC/bridge && cargo test --locked                 # 109 tests (2026-10-31, sdk-v0.7)
+cd SRC/bridge && cargo test --locked                 # 109 tests (2026-10-31, sdk-v0.9)
 python3 SRC/nmos_tester.py                           # exit 0 against a running NMOS-Dev
 python3 SRC/paging_audit.py                          # every resource stable across page sizes
 python3 SRC/nmos_rig.py                              # five-step flow (PATCHes a mock receiver)
@@ -77,3 +77,4 @@ Smoke (`.apk.scripts/smoke.py`): see [SMOKE.md](../%F0%9F%A7%A9Manual%20and%20Ar
   `SRC/conformance/is0404.py` + baseline; the `nmos-facade` service here builds that Dockerfile and this repo's
   three copies are deleted. Verified: `docker compose -f Docker/docker-compose.yml config -q` (also with
   `--profile conformance`).
+- **SDK `sdk-v0.9`** (PLAN-3432.01) — `SRC/bridge/Cargo.toml` takes the SDK at `tag = "sdk-v0.9"`; `SRC/bridge/Cargo.lock` re-resolved minimally against GitHub. Verified 2026-10-31: the tree alone (`git archive`, no `.cargo` patch) against GitHub, `cargo test --workspace --locked` in `SRC/bridge` — 109 pass; one `apkaudio-contracts` in the lock.
