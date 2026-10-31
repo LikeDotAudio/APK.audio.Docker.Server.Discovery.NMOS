@@ -119,7 +119,7 @@ What this stack actually does, and where:
   `SRC/bridge/src/ids.rs`, `routermain.rs`.
 - **Trust decays.** Elements unseen for 90 s are stale and for 300 s forgotten — `SRC/bridge/config.ini`.
 - **Contracts are called, not restated.** The bridge takes `apkaudio-contracts` and `apk-plugin-runner` from
-  the SDK tag `sdk-v0.5` (a git dependency works from this build context) — `SRC/bridge/Cargo.toml`,
+  the SDK tag `sdk-v0.7` (a git dependency works from this build context) — `SRC/bridge/Cargo.toml`,
   `src/discovered.rs`, `config.rs`, `element.rs`; the MQTT client lives only in `src/bus.rs`.
 - **Optional weight is a profile** (Dockers law 5): the AMWA suite and the facade are `conformance` only.
 - **No auth, so loopback only.** Every published port is `127.0.0.1` — compose `ports:`.

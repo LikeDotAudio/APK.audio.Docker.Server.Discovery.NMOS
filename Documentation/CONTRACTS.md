@@ -3,7 +3,7 @@
 Part of the **APK.audio** contracts framework (`contracts/` at the APK.audio repository root:
 `@apkaudio/contracts` for TypeScript, `apkaudio-contracts` for Rust, `apkaudio_contracts` for Python).
 `apkaudio-nmos-bridge` (0.2.0) takes `apkaudio-contracts` and `apk-plugin-runner` from APK.plugin.SDK at
-`tag = "sdk-v0.5"` (git, so it works from the `../SRC` build context) and **calls** them: presence
+`tag = "sdk-v0.7"` (git, so it works from the `../SRC` build context) and **calls** them: presence
 (`apkaudio_contracts::discovery_presence::{parse, is_online}`), broker credentials
 (`apkaudio_contracts::broker_auth::credentials`, `APK_MQTT_USERNAME`/`APK_MQTT_PASSWORD` passed through compose),
 topic roots (`apkaudio_contracts::topics` builders), and the runner's `presence::LINK_LEAF`. Nothing is restated.

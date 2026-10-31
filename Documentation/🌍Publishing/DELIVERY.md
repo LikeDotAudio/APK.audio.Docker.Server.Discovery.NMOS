@@ -27,7 +27,7 @@ The OS pages that read this registry (OS Registry, OS NMOS, OS NMOS Bridge) ship
 
 ```sh
 SRC/test.sh [--no-docker]                            # every check below that needs no bench, one command
-cd SRC/bridge && cargo test --locked                 # 109 tests
+cd SRC/bridge && cargo test --locked                 # 109 tests (2026-10-31, sdk-v0.7)
 python3 SRC/nmos_tester.py                           # exit 0 against a running NMOS-Dev
 python3 SRC/paging_audit.py                          # every resource stable across page sizes
 python3 SRC/nmos_rig.py                              # five-step flow (PATCHes a mock receiver)
@@ -51,9 +51,11 @@ Smoke (`.apk.scripts/smoke.py`): see [SMOKE.md](../%F0%9F%A7%A9Manual%20and%20Ar
   `element.rs` roots/subscriptions from `topics::baremetal_wildcard`. Behaviour note: presence is now the
   contract's strict parse (exactly the three keys, `…Z`/`….mmmZ` stamps), which the runner's tracker writes.
   Verified: `cargo test --locked` 107 passed; `docker build --target nmos-dev` (fetches the tag) ok.
+  The pin has since moved to `sdk-v0.6` (`9114ba0`) and `sdk-v0.7` (`b1aeaf4`, Cargo.toml and Cargo.lock).
+  Measured 2026-10-31: `cargo test --locked` 109 passed against `sdk-v0.7`.
 - **MQTT client out of domain code** — new `SRC/bridge/src/bus.rs` (session options, credentials, QoS mapping,
-  subscribe-on-ConnAck); `element.rs` returns a domain `Delivery`. The runner's `Session` is not in `sdk-v0.5`;
-  adopt it at the next SDK tag (publishing tags = needs owner). Verified by unit tests.
+  subscribe-on-ConnAck); `element.rs` returns a domain `Delivery`. The runner's `Session` was not in `sdk-v0.5`;
+  `sdk-v0.7` (pinned now) has it (`runner/src/session.rs`), and `bus.rs` has not adopted it yet. Verified by unit tests.
 - **One command for the checks** — new `SRC/test.sh` (cargo test --locked, Python tools, compose config,
   docker build). No CI workflow (house rule). `is0404.py` needs the conformance profile up and stays a hand run.
   Verified: exit 0.
