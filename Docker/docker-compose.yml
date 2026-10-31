@@ -131,17 +131,19 @@ services:
   nmos-facade:
     profiles: ["conformance"]
     build:
-      # ⚠️ FOUR `..`, NOT THREE. This file now sits at
-      # APK:PODS/POD:<pod>/<stack>/Docker/, one rung deeper than when it was
-      # written, so `../../..` stopped being the checkout root and became
-      # APK:PODS — and the repo-root-relative dockerfile path below was then
-      # resolved under it, which is the `lstat .../APK:PODS/APK:PODS` every
-      # mount of this stack failed on.
-      context: "../../../.."
-      # OWNED BY PLUGIN.NMOS_CONTROL since the 2026-10-30 audit (its 00575d9):
-      # the crate, this image and the IS-04-04 ratchet (its SRC/conformance/) are
-      # one thing, and this compose only runs it beside the suite.
-      dockerfile: "PODS/POD.THICK/PLUGINS/PLUGIN.NMOS_CONTROL/Docker/Dockerfile.facade"
+      # THE PLUGIN'S OWN SRC/ IS THE CONTEXT (LOOSE-nmos-facade-standalone): the
+      # façade builds standalone against its committed SRC/Cargo.lock, no longer
+      # through the engine workspace from the checkout root. OWNED BY
+      # PLUGIN.NMOS_CONTROL since the 2026-10-30 audit (its 00575d9): the crate,
+      # this image and the IS-04-04 ratchet (its SRC/conformance/) are one thing,
+      # and this compose only runs it beside the suite.
+      context: "../../../POD.THICK/PLUGINS/PLUGIN.NMOS_CONTROL/SRC"
+      dockerfile: "../Docker/Dockerfile.facade"
+      # apkaudio-nmos is the PRIVATE APK.plugin.protocol.NMOS, so cargo needs a
+      # GitHub token to fetch it. A BuildKit secret is mounted for that RUN only
+      # and never lands in a layer, the image or git. Its value is APK_DEPS_TOKEN
+      # from the environment of whoever builds (the owner's ~/.apk.secrets.env).
+      secrets: [apk_deps_token]
     image: apkaudio-nmos-facade:local
     container_name: APK-NMOS-Facade
     restart: "no"
@@ -161,6 +163,11 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+
+# Build secrets: named here, valued from the builder's environment, never stored.
+secrets:
+  apk_deps_token:
+    environment: APK_DEPS_TOKEN
 
 # LOGGER STORAGE — owned by DATABASE log storage, which must be up first.
 volumes:

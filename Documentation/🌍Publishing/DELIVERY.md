@@ -78,3 +78,10 @@ Smoke (`.apk.scripts/smoke.py`): see [SMOKE.md](../%F0%9F%A7%A9Manual%20and%20Ar
   three copies are deleted. Verified: `docker compose -f Docker/docker-compose.yml config -q` (also with
   `--profile conformance`).
 - **SDK `sdk-v0.9`** (PLAN-3432.01) — `SRC/bridge/Cargo.toml` takes the SDK at `tag = "sdk-v0.9"`; `SRC/bridge/Cargo.lock` re-resolved minimally against GitHub. Verified 2026-10-31: the tree alone (`git archive`, no `.cargo` patch) against GitHub, `cargo test --workspace --locked` in `SRC/bridge` — 109 pass; one `apkaudio-contracts` in the lock.
+- **The façade builds from PLUGIN.NMOS_CONTROL's `SRC/` alone** (LOOSE-nmos-facade-standalone) — the
+  `nmos-facade` service's context is `../../../POD.THICK/PLUGINS/PLUGIN.NMOS_CONTROL/SRC` (was the
+  checkout root), with `secrets: [apk_deps_token]` and a top-level `secrets: apk_deps_token:
+  { environment: APK_DEPS_TOKEN }` (PLUGIN.SQL's pattern) for the private `apkaudio-nmos`. Verified
+  2026-10-31: `docker compose config -q` (with and without `--profile conformance`, here and at the
+  POD.protocols root); `APK_DEPS_TOKEN=… docker compose --profile conformance build nmos-facade` built
+  `apkaudio-nmos-facade:local`.

@@ -22,7 +22,7 @@ profile it adds the AMWA **NMOS Testing** suite and our controller-under-test **
 |---|---|---|---|
 | `NMOS-Dev` | `apkaudio-nmos:local`, Dockerfile target `nmos-dev` on `rhastie/nmos-cpp@sha256:c54c8de…` | 3208 sandbox · 3209 Settings · 3210 IS-04 Registration · 3211 Query · 3212 Node · 3213 Query WS · 3215 IS-05 + IS-08 · 3216 IS-07 · 3217 IS-07 WS · 3218 bridge Node API · 10641 IS-09 | registry + mock node (`how_many: 5`) + nginx + `nmos-bridge`. On networks `protocols` (aliases `nmos-registry`, `nmos-node`, `nmos-sandbox`, `nmos-bridge`) and `apk-audio_default` (to reach `broker`) |
 | `NMOS-Testing` | `nmos-testing:local`, target `nmos-testing` on `amwa/nmos-testing@sha256:99a411d…`, our `SRC/conf/UserConfig.py` | 5000 GUI/API · 5001 facade | `profiles: ["conformance"]` |
-| `APK-NMOS-Facade` | `apkaudio-nmos-facade:local`, `PODS/POD.THICK/PLUGINS/PLUGIN.NMOS_CONTROL/Docker/Dockerfile.facade` (owned there) | — | the controller under test (`answer_the_suite 0.0.0.0 5001`); `profiles: ["conformance"]`, `restart: "no"`. Built from the Discovery Engine workspace (`PLUGIN.NMOS_CONTROL/SRC`) |
+| `APK-NMOS-Facade` | `apkaudio-nmos-facade:local`, `PODS/POD.THICK/PLUGINS/PLUGIN.NMOS_CONTROL/Docker/Dockerfile.facade` (owned there) | — | the controller under test (`answer_the_suite 0.0.0.0 5001`); `profiles: ["conformance"]`, `restart: "no"`. Built from `PLUGIN.NMOS_CONTROL/SRC` alone (its committed `Cargo.lock`; BuildKit secret `apk_deps_token` for the private `apkaudio-nmos`) |
 
 `SRC/entrypoint-nmos-dev.sh` (PID 1) starts mDNSResponder, nginx, `nmos-cpp-registry` (waits for the Query
 API), `nmos-cpp-node`, then `nmos-bridge` in a restart loop, and then stays up exactly as long as the registry and the
@@ -75,8 +75,9 @@ Measured 2026-10-30:
 - `python3 SRC/nmos_tester.py` — exit 0 against the running `NMOS-Dev`.
 - `python3 SRC/paging_audit.py` — every resource stable across page sizes (117 receivers/flows, 118 sources).
 - `docker compose config -q` passes.
-- `docker build -f PODS/POD.THICK/PLUGINS/PLUGIN.NMOS_CONTROL/Docker/Dockerfile.facade .` from the APK.audio root — builds `answer_the_suite` from the
-  Discovery Engine workspace; the container answers on 5001.
+- `APK_DEPS_TOKEN=$(gh auth token) docker compose -f Docker/docker-compose.yml --profile conformance build nmos-facade` —
+  builds `answer_the_suite` from PLUGIN.NMOS_CONTROL's `SRC/` alone (its committed lock, the private
+  `apkaudio-nmos` fetched with the BuildKit secret `apk_deps_token`); the container answers on 5001.
 - `NMOS-Dev` image: killing `nmos-cpp-node` or `nmos-cpp-registry` exits the container with status 1.
 - `cargo run --bin nmos-simulation -- --dry-run` finds `PODS/POD.THIN/OS/Simulation/Bench.json`.
 

@@ -25,7 +25,7 @@ cargo run --manifest-path SRC/bridge/Cargo.toml -- --dry-run --for 10
 |---|---|---|
 | `NMOS-Dev` | `Docker/Dockerfile` target `nmos-dev` (base `rhastie/nmos-cpp@sha256:…`), context `SRC/` | `entrypoint-nmos-dev.sh`: mDNSResponder → nginx (sandbox, `SRC/sandbox/`) → `nmos-cpp-registry /home/registry.json` (waits for 3211) → `nmos-cpp-node /home/node.json` → `nmos-bridge` in a restart loop → wait on registry and node; exit when either dies |
 | `NMOS-Testing` | target `nmos-testing` (base `amwa/nmos-testing@sha256:…`) + `SRC/conf/UserConfig.py` | AMWA suite on 5000/5001; `conformance` profile |
-| `APK-NMOS-Facade` | `PODS/POD.THICK/PLUGINS/PLUGIN.NMOS_CONTROL/Docker/Dockerfile.facade` (owned there), context the APK.audio root | `answer_the_suite 0.0.0.0 5001`, the `apkaudio-nmos-control` example from `PODS/POD.THICK/PLUGINS/PLUGIN.NMOS_CONTROL/SRC`, built in the Discovery Engine workspace; `conformance` profile, `restart: "no"` |
+| `APK-NMOS-Facade` | `PODS/POD.THICK/PLUGINS/PLUGIN.NMOS_CONTROL/Docker/Dockerfile.facade` (owned there), context `PLUGIN.NMOS_CONTROL/SRC`, BuildKit secret `apk_deps_token` | `answer_the_suite 0.0.0.0 5001`, the `apkaudio-nmos-control` example from `PODS/POD.THICK/PLUGINS/PLUGIN.NMOS_CONTROL/SRC`, built standalone from its committed `Cargo.lock`; `conformance` profile, `restart: "no"` |
 
 `NMOS-Dev` is on network `protocols` (aliases `nmos-registry`, `nmos-node`, `nmos-sandbox`, `nmos-bridge`) and
 `apk-audio_default` (to reach `broker`).
