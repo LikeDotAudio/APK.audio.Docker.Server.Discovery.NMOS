@@ -22,7 +22,7 @@
 # `presence_topic` leaf, because a PATH dependency cannot leave the Dockerfile's
 # `context: ../SRC`. A GIT dependency can: like every plugin, it takes
 # `apkaudio-contracts` and `apk-plugin-runner` from APK.plugin.SDK at
-# `tag = "sdk-v0.6"`, so
+# `tag = "sdk-v0.7"`, so
 #   src/discovered.rs  presence     = apkaudio_contracts::discovery_presence
 #                      topic roots  = apkaudio_contracts::topics builders
 #                      LINK_LEAF    = apk_plugin_runner::presence::LINK_LEAF
@@ -72,8 +72,8 @@ path = "src/routermain.rs"
 
 [dependencies]
 # The published contracts and the runner's presence vocabulary, by SDK tag.
-apkaudio-contracts = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.6" }
-apk-plugin-runner = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.6" }
+apkaudio-contracts = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.7" }
+apk-plugin-runner = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.7" }
 
 # The bus. Blocking client, one thread: there is no async runtime here to
 # borrow and the whole program is one loop over one connection.
