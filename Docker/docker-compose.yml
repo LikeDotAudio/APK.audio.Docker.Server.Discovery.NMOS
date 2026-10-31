@@ -23,10 +23,32 @@ services:
     image: apkaudio-nmos:local
     container_name: NMOS-Dev
     restart: unless-stopped
+    labels:
+      # SELF-DESCRIBED ENDPOINTS (2026-10-30 audit, DockTor #4): DockTor's
+      # K8/endpoints.sh reads these instead of hand-keeping NMOS-Dev's ten rows.
+      # The ports are the loopback mappings below, so the URIs are literal. 3208
+      # (the sandbox dashboard) stays out on purpose — bench scaffolding, in
+      # endpoints.sh EXCLUDED_PORTS.
+      audio.apk.purpose: "The consolidated NMOS workbench: nmos-cpp registry + mock node, sandbox, and the APK.audio DataBus-to-IS-04 bridge"
+      audio.apk.endpoint.1: "open http://localhost:3211/x-nmos/query/v1.3/ NMOS IS-04 Query API"
+      audio.apk.endpoint.2: "open http://localhost:3210/x-nmos/registration/v1.3/ NMOS IS-04 Registration API"
+      audio.apk.endpoint.3: "copy ws://localhost:3213/ NMOS IS-04 Query WebSocket"
+      audio.apk.endpoint.4: "open http://localhost:10641/x-nmos/system/v1.0/ NMOS IS-09 System API"
+      audio.apk.endpoint.5: "open http://localhost:3209/settings/all NMOS registry settings"
+      audio.apk.endpoint.6: "open http://localhost:3212/x-nmos/node/v1.3/self NMOS IS-04 Node API"
+      audio.apk.endpoint.7: "copy http://localhost:3215/x-nmos/connection/v1.1/ NMOS IS-05 Connection API"
+      audio.apk.endpoint.8: "open http://localhost:3216/x-nmos/events/v1.0/ NMOS IS-07 Events API"
+      audio.apk.endpoint.9: "copy ws://localhost:3217/ NMOS IS-07 Events WebSocket"
+      audio.apk.endpoint.10: "open http://localhost:3218/x-nmos/node/v1.3/self NMOS IS-04 Node API (DataBus bridge)"
     environment:
       # The broker by name, over the bench bus network below, not the host
       # port — which is loopback-only (PLAN-3378.01).
       MQTT_HOST: "${APK_NMOS_MQTT_HOST:-broker}"
+      # BROKER CREDENTIALS (SDK/contracts audit BM-02): the bridge connects with
+      # these when both are set (apkaudio_contracts::broker_auth::credentials),
+      # else anonymously — the same pass-through the POD.workers stacks use.
+      APK_MQTT_USERNAME: "${APK_MQTT_USERNAME:-}"
+      APK_MQTT_PASSWORD: "${APK_MQTT_PASSWORD:-}"
       APK_NMOS_REGISTRY_HOST: "127.0.0.1"
       APK_NMOS_NODE_BIND_HOST: "0.0.0.0"
       APK_NMOS_NODE_HOST: "NMOS-Dev"
@@ -137,7 +159,7 @@ services:
       retries: 3
       start_period: 10s
 
-# LOGGER STORAGE — owned by DATABSE:volume:Log STORAGE, which must be up first.
+# LOGGER STORAGE — owned by DATABASE log storage, which must be up first.
 volumes:
   apk-audio-logs:
     name: apk-audio-logs

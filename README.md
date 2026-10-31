@@ -69,7 +69,9 @@ files directly. Each one's exit status is its verdict.
 
 Measured 2026-10-30:
 
-- `cargo test --locked` in `SRC/bridge` — 103 passed.
+- `SRC/test.sh` — 107 bridge tests (`cargo test --locked`), the Python tools, compose config and
+  `docker build --target nmos-dev`; exit 0.
+- `cargo test --locked` in `SRC/bridge` — 107 passed.
 - `python3 SRC/nmos_tester.py` — exit 0 against the running `NMOS-Dev`.
 - `python3 SRC/paging_audit.py` — every resource stable across page sizes (117 receivers/flows, 118 sources).
 - `docker compose config -q` passes.
@@ -116,9 +118,9 @@ What this stack actually does, and where:
   resources; `nmos-router` refuses to register until its derivation is proved offline —
   `SRC/bridge/src/ids.rs`, `routermain.rs`.
 - **Trust decays.** Elements unseen for 90 s are stale and for 300 s forgotten — `SRC/bridge/config.ini`.
-- **Restated contracts say whose twin they are.** No path dependency is possible from this build context, so
-  the presence rule and broker-auth policy are restated with their twins named —
-  `SRC/bridge/src/discovered.rs`, `config.rs`, Cargo header.
+- **Contracts are called, not restated.** The bridge takes `apkaudio-contracts` and `apk-plugin-runner` from
+  the SDK tag `sdk-v0.5` (a git dependency works from this build context) — `SRC/bridge/Cargo.toml`,
+  `src/discovered.rs`, `config.rs`, `element.rs`; the MQTT client lives only in `src/bus.rs`.
 - **Optional weight is a profile** (Dockers law 5): the AMWA suite and the facade are `conformance` only.
 - **No auth, so loopback only.** Every published port is `127.0.0.1` — compose `ports:`.
 - **Assert, don't print.** The rig and the paging audit exit non-zero naming what disagreed —

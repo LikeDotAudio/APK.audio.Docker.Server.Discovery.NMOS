@@ -43,6 +43,7 @@
 //! The catalog lock is taken to fold a message and dropped before any HTTP, so
 //! a registry that has stopped answering slows registration and never the bus.
 
+use apkaudio_nmos_bridge::bus;
 use apkaudio_nmos_bridge::catalog::{Catalog, Change};
 use apkaudio_nmos_bridge::config::Config;
 use apkaudio_nmos_bridge::element::{self, Element};
@@ -296,16 +297,7 @@ fn main() {
     }
 
     // The bus.
-    let mut options = rumqttc::MqttOptions::new(
-        format!("apkaudio-nmos-bridge-{}", std::process::id()),
-        &config.broker_host,
-        config.broker_port,
-    );
-    options.set_keep_alive(Duration::from_secs(30));
-    if let Some((username, password)) = config.credentials() {
-        options.set_credentials(username, password);
-    }
-    let (client, mut connection) = rumqttc::Client::new(options, 64);
+    let (client, mut connection) = bus::connect(&config);
 
     if dry_run {
         let deadline = Arc::clone(&bridge);
@@ -323,7 +315,7 @@ fn main() {
 
     for notification in connection.iter() {
         match notification {
-            Ok(rumqttc::Event::Incoming(rumqttc::Packet::ConnAck(_))) => {
+            Ok(bus::Event::Incoming(bus::Packet::ConnAck(_))) => {
                 if let Ok(mut snapshot) = bridge.snapshot.write() {
                     snapshot.bus_connected = true;
                 }
@@ -331,14 +323,10 @@ fn main() {
                 // HERE rather than once at start-up. A bridge that subscribed
                 // only on the first connect goes silent after the broker
                 // restarts and looks exactly like a bus with nothing on it.
-                for filter in element::SUBSCRIPTIONS {
-                    if let Err(e) = client.subscribe(filter, element::subscription_qos(filter)) {
-                        eprintln!("   ⚠️  [bridge] cannot subscribe {filter} — {e}");
-                    }
-                }
+                bus::subscribe_all(&client);
                 println!("   🚀 [bridge] on the bus; watching {}", element::SUBSCRIPTIONS.join(" and "));
             }
-            Ok(rumqttc::Event::Incoming(rumqttc::Packet::Publish(publish))) => {
+            Ok(bus::Event::Incoming(bus::Packet::Publish(publish))) => {
                 let changes = match bridge.catalog.lock() {
                     // The lock is dropped HERE, before any HTTP. A registry
                     // that has stopped answering must slow registration and

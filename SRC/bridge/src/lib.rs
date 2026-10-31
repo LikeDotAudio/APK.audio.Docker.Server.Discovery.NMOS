@@ -29,6 +29,7 @@
 //! same device list as a real oscilloscope by accident.
 
 pub mod bench;
+pub mod bus;
 pub mod benchnmos;
 pub mod browse;
 pub mod catalog;

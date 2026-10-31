@@ -74,21 +74,42 @@
 //! that a panel exists. It still proves the element is addressable, so it sets
 //! the receiver direction while leaving the evidence alone.
 
-use crate::discovered::Sighting;
+use crate::discovered::{DISCOVERY_ROOT, PROTOCOLS_ROOT, Sighting};
+use apkaudio_contracts::topics;
 use std::collections::BTreeSet;
+use std::sync::LazyLock;
 
-pub const BAREMETAL_ROOT: &str = "APK.audio/System/BareMetal/";
+/// `APK.audio/System/BareMetal/` — the head of the contracts' bare-metal
+/// family, read off its wildcard builder rather than spelled here.
+pub static BAREMETAL_ROOT: LazyLock<String> = LazyLock::new(|| {
+    topics::baremetal_wildcard(None).expect("the bare baremetal wildcard is always valid").trim_end_matches('#').to_string()
+});
 
 /// What the bridge subscribes to, for the reason in the header. The middle one
 /// is the identity half of a discovered device; `Device/#` rather than `#` so
 /// no agent's `config` or `status` is ever in hand to be mistaken for one.
-pub const SUBSCRIPTIONS: [&str; 3] = [
-    "APK.audio/Discovery/+/+",
-    "APK.audio/System/Protocols/+/Device/#",
-    "APK.audio/System/BareMetal/#",
-];
+/// Built on the contracts' roots (2026-10-30 audit): these three filters ARE
+/// the bus topic families this crate reads — CONTRACTS.md lists them, and a
+/// rename in Discovery is a breaking change here (bump the crate's MINOR).
+pub static SUBSCRIPTIONS: LazyLock<[String; 3]> = LazyLock::new(|| {
+    [
+        format!("{}+/+", DISCOVERY_ROOT.as_str()),
+        format!("{}+/Device/#", PROTOCOLS_ROOT.as_str()),
+        topics::baremetal_wildcard(None).expect("the bare baremetal wildcard is always valid"),
+    ]
+});
 
-/// The QoS each subscription is made at.
+/// How a subscription's replay must be delivered. A domain word, so this file
+/// knows nothing of the MQTT client — `bus.rs` maps it to a QoS.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivery {
+    /// Fire and forget: a bulk retained replay that a broker queue would cap.
+    Unqueued,
+    /// Acknowledged: few topics, each of which must arrive.
+    Acknowledged,
+}
+
+/// How each subscription is delivered.
 ///
 /// THE IDENTITY SUBTREE IS QoS 0, AND THAT IS MEASURED, NOT TASTE. On this
 /// bench `System/Protocols/+/Device/#` replays ~2,200 retained topics — every
@@ -98,8 +119,8 @@ pub const SUBSCRIPTIONS: [&str; 3] = [
 /// registered, while `mosquitto_sub` (QoS 0) saw every one. A QoS 0 replay is
 /// written straight to the socket and is not capped. Losing a leaf on a local
 /// broker is not the risk; losing half the replay was.
-pub fn subscription_qos(filter: &str) -> rumqttc::QoS {
-    if filter.contains("/Device/") { rumqttc::QoS::AtMostOnce } else { rumqttc::QoS::AtLeastOnce }
+pub fn subscription_delivery(filter: &str) -> Delivery {
+    if filter.contains("/Device/") { Delivery::Unqueued } else { Delivery::Acknowledged }
 }
 
 /// Which way signal or control moves through an element.
@@ -372,7 +393,7 @@ pub struct Observation {
 
 /// Read one message.
 pub fn observe(topic: &str, payload: &[u8]) -> Option<Observation> {
-    let rest = topic.strip_prefix(BAREMETAL_ROOT)?;
+    let rest = topic.strip_prefix(BAREMETAL_ROOT.as_str())?;
     observe_baremetal(topic, rest, payload)
 }
 
@@ -707,5 +728,17 @@ mod tests {
         // Anything that would need quoting in a URL or a JSON string is folded
         // to `-` rather than passed through.
         assert_eq!(label_for("APK:audio:", "a b/c\"d"), "APK:audio:a-b:c-d");
+    }
+
+    #[test]
+    fn the_subscriptions_are_the_three_contract_families() {
+        // What CONTRACTS.md "Bus topic families read" promises, byte for byte.
+        assert_eq!(
+            SUBSCRIPTIONS.as_slice(),
+            ["APK.audio/Discovery/+/+", "APK.audio/System/Protocols/+/Device/#", "APK.audio/System/BareMetal/#"]
+        );
+        assert_eq!(BAREMETAL_ROOT.as_str(), "APK.audio/System/BareMetal/");
+        assert_eq!(subscription_delivery(&SUBSCRIPTIONS[1]), Delivery::Unqueued);
+        assert_eq!(subscription_delivery(&SUBSCRIPTIONS[0]), Delivery::Acknowledged);
     }
 }

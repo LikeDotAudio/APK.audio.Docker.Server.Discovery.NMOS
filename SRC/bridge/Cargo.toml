@@ -17,24 +17,25 @@
 # later cannot silently adopt it — the failure that BLOCKED-PLAN-340.01 records
 # is the same class, a manifest whose resolution depends on what is above it.
 #
-# NO PATH DEPENDENCIES, AND THAT COSTS SOMETHING. `apkaudio-contracts` holds the
-# presence rule and the broker-credential policy, and the house style
-# (`APK:PODS/BareMetal/SRC/Cargo.toml`, signal 1) says a Generation-B crate
-# depends on it. This one cannot: the Dockerfile beside it builds with
-# `context: .` — because a bind mount whose source crosses a colon is refused by
-# this engine — and a path dependency reaching out of the context does not get
-# uploaded. So the two things borrowed from contracts are restated here instead
-# of imported, each naming its twin:
+# CONTRACTS FROM THE SDK TAG, NOT RESTATED (2026-10-30 audit). This crate used
+# to restate the presence rule, the broker-credential policy and the runner's
+# `presence_topic` leaf, because a PATH dependency cannot leave the Dockerfile's
+# `context: ../SRC`. A GIT dependency can: like every plugin, it takes
+# `apkaudio-contracts` and `apk-plugin-runner` from APK.plugin.SDK at
+# `tag = "sdk-v0.5"`, so
+#   src/discovered.rs  presence     = apkaudio_contracts::discovery_presence
+#                      topic roots  = apkaudio_contracts::topics builders
+#                      LINK_LEAF    = apk_plugin_runner::presence::LINK_LEAF
+#   src/config.rs      credentials  = apkaudio_contracts::broker_auth
+#   src/element.rs     subscriptions built on those roots
+# No `[patch]` here, deliberately: this crate is its own workspace and builds
+# against the PUBLISHED tag, so a monorepo edit to contracts reaches it only at
+# the next SDK tag — which is what a consumer of a published contract should see.
 #
-#   src/discovered.rs  online <=> lastOnline later than lastOffline, read
-#                    permissively. Twin: contracts/rust/src/discovery_presence.rs.
-#   src/config.rs    APK_MQTT_USERNAME / APK_MQTT_PASSWORD.
-#                    Twin: contracts/rust/src/broker_auth.rs.
-#
-# Restating a contract is a fork, and a fork is a thing that drifts. Both sites
-# say so in their own headers, and both are permissive readers rather than
-# validators — a bridge that refuses a bus document because a field it does not
-# use moved is a bridge that goes dark for somebody else's edit.
+# THE VERSION IS A CONTRACT TOO. 0.2.0 = reads the three bus families listed in
+# Documentation/CONTRACTS.md ("Bus topic families read"). A rename of any of
+# them upstream is a breaking change for this crate: bump MINOR (0.x) and say
+# so there.
 
 [package]
 name = "apkaudio-nmos-bridge"
@@ -44,7 +45,7 @@ name = "apkaudio-nmos-bridge"
 # run" rather than on anything about the bridge. It has been ambiguous since
 # the second bin arrived; the third only made the error list one more name.
 default-run = "nmos-bridge"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 
 # TWO BINARIES OVER ONE LIBRARY. `nmos-bridge` registers what is ON the bench;
@@ -70,6 +71,10 @@ name = "nmos-router"
 path = "src/routermain.rs"
 
 [dependencies]
+# The published contracts and the runner's presence vocabulary, by SDK tag.
+apkaudio-contracts = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.5" }
+apk-plugin-runner = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.5" }
+
 # The bus. Blocking client, one thread: there is no async runtime here to
 # borrow and the whole program is one loop over one connection.
 rumqttc = "0.24"

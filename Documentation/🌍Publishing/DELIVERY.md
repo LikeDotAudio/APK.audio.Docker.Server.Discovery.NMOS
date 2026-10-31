@@ -26,7 +26,8 @@ The OS pages that read this registry (OS Registry, OS NMOS, OS NMOS Bridge) ship
 ## Test
 
 ```sh
-cd SRC/bridge && cargo test --locked                 # 103 tests
+SRC/test.sh [--no-docker]                            # every check below that needs no bench, one command
+cd SRC/bridge && cargo test --locked                 # 107 tests
 python3 SRC/nmos_tester.py                           # exit 0 against a running NMOS-Dev
 python3 SRC/paging_audit.py                          # every resource stable across page sizes
 python3 SRC/nmos_rig.py                              # five-step flow (PATCHes a mock receiver)
@@ -38,7 +39,29 @@ Smoke (`.apk.scripts/smoke.py`): see [SMOKE.md](../%F0%9F%A7%A9Manual%20and%20Ar
 
 ## Not automated
 
-- No CI workflow in this repository; `cargo test` and the Python tools are run by hand (no root
-  `check.sh` lane calls them).
+- No CI workflow in this repository (house rule: checks run by hand); `SRC/test.sh` is the one command.
 - The conformance run and its baseline (`is0404.baseline.json`) are refreshed by hand.
 - Nothing rebuilds `NMOS-Dev` or the facade when this repo or `PLUGIN.NMOS_CONTROL` changes.
+
+## Delivered from the 2026-10-30 audit
+
+- **Contracts from the SDK tag, restatements deleted** — `SRC/bridge/Cargo.toml` takes `apkaudio-contracts` and
+  `apk-plugin-runner` by git `tag = "sdk-v0.5"`; `discovered.rs` presence = `discovery_presence::{parse,
+  is_online}` (the local ISO parser is gone), roots from `topics::discovery_wildcard`/`protocols_wildcard`,
+  `LINK_LEAF` = `apk_plugin_runner::presence::LINK_LEAF`; `config.rs` credentials = `broker_auth::credentials`;
+  `element.rs` roots/subscriptions from `topics::baremetal_wildcard`. Behaviour note: presence is now the
+  contract's strict parse (exactly the three keys, `…Z`/`….mmmZ` stamps), which the runner's tracker writes.
+  Verified: `cargo test --locked` 107 passed; `docker build --target nmos-dev` (fetches the tag) ok.
+- **MQTT client out of domain code** — new `SRC/bridge/src/bus.rs` (session options, credentials, QoS mapping,
+  subscribe-on-ConnAck); `element.rs` returns a domain `Delivery`. The runner's `Session` is not in `sdk-v0.5`;
+  adopt it at the next SDK tag (publishing tags = needs owner). Verified by unit tests.
+- **One command for the checks** — new `SRC/test.sh` (cargo test --locked, Python tools, compose config,
+  docker build). No CI workflow (house rule). `is0404.py` needs the conformance profile up and stays a hand run.
+  Verified: exit 0.
+- **Version + bus families recorded** — crate `0.2.0`; CONTRACTS.md "Bus topic families read" lists the three
+  filters and the bump rule, held by `element::tests::the_subscriptions_are_the_three_contract_families`.
+- **BM-02 broker credentials reach the bridge** (from the SDK/contracts audit) — `Docker/docker-compose.yml`
+  passes `APK_MQTT_USERNAME`/`APK_MQTT_PASSWORD` (`${…:-}`) to `NMOS-Dev`. Verified: `docker compose config -q`.
+- **Self-described endpoints for DockTor** — `audio.apk.purpose` + `audio.apk.endpoint.1..10` labels on
+  `NMOS-Dev` (W06 handoff); DockTor's endpoints.sh can drop its ten hand rows once the container is recreated.
+- **Bus network and log volume** — Kept by design (PRINCIPLES.md): protected broker first, bench-wide logs.

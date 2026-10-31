@@ -59,5 +59,17 @@ the suite run against `SRC/is0404.baseline.json`.
 
 - One container runs four processes (mDNSResponder, nginx, two nmos-cpp daemons) plus the bridge under a
   shell, not a supervisor; nginx dying is not noticed.
-- The bridge restates the presence rule and broker-auth policy of crates it cannot depend on (no path
-  dependency from this build context) — `SRC/bridge/src/discovered.rs`, `config.rs`; the twins can drift.
+- The facade (`Docker/Dockerfile.facade`) and the IS-04-04 ratchet (`SRC/is0404.py`) still live here though
+  they build and grade PLUGIN.NMOS_CONTROL; moving them is handed to that repo.
+
+## Contracts are called, not restated
+
+The bridge takes `apkaudio-contracts` and `apk-plugin-runner` from the SDK tag (`SRC/bridge/Cargo.toml`) and
+calls their presence rule, credential policy, topic roots and link leaf. The MQTT client is named in one file,
+`SRC/bridge/src/bus.rs`; `element.rs` speaks a domain `Delivery`, not a QoS.
+
+## Kept by design: the bus network and the log volume
+
+`NMOS-Dev` joins Broker-Mosquitto's external network `apk-audio_default` (DockTor `ensure_broker` brings the
+protected broker up first) and mounts the bench-wide `apk-audio-logs` volume — both house patterns, not
+couplings to remove.

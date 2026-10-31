@@ -37,22 +37,30 @@
 //! `lastOffline` is online; anything else is offline. The document is written
 //! only on a transition, so it must never be aged — a device that came online
 //! an hour ago and has said nothing since is still online, because nothing has
-//! said otherwise. Twin of `apkaudio_contracts::discovery_presence::is_online`,
-//! restated because this crate cannot take a path dependency (see Cargo.toml).
+//! said otherwise. That is `apkaudio_contracts::discovery_presence::is_online`,
+//! called, not restated (the crate takes contracts from the SDK tag).
 //!
 //! THE FIELD NAMES BELOW ARE THE WIRE'S, NOT A DEVICE LIST. `manufacturer`,
 //! `model`, `serial` are what the hunters call their leaves; which hunter
 //! writes which is not recorded here, and a hunter written next year that uses
 //! the same words lands with no change. Twin: `PLUGIN.NETBOX/…/src/discovered.rs`.
 
+use apkaudio_contracts::{discovery_presence, topics};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::LazyLock;
 
-pub const DISCOVERY_ROOT: &str = "APK.audio/Discovery/";
-pub const PROTOCOLS_ROOT: &str = "APK.audio/System/Protocols/";
-/// The leaf the plugin runner writes under a hunter's `Device/…` prefix.
-/// Twin: `DISCOVERY.Engine/SRC/RUNNER/src/presence/mod.rs` `LINK_LEAF`.
-pub const LINK_LEAF: &str = "presence_topic";
+/// `APK.audio/Discovery/` — the head of the contracts' discovery family, read
+/// off its own wildcard builder rather than spelled here.
+pub static DISCOVERY_ROOT: LazyLock<String> = LazyLock::new(|| {
+    topics::discovery_wildcard(None).expect("the bare discovery wildcard is always valid").trim_end_matches('#').to_string()
+});
+/// `APK.audio/System/Protocols/` — the head of the contracts' protocol tree.
+pub static PROTOCOLS_ROOT: LazyLock<String> =
+    LazyLock::new(|| topics::protocols_wildcard().trim_end_matches('#').to_string());
+/// The leaf the plugin runner writes under a hunter's `Device/…` prefix — the
+/// runner's own constant, from the same SDK tag (was a hand-kept twin).
+pub use apk_plugin_runner::presence::LINK_LEAF;
 
 /// Which wire leaves say which identity field, most specific first. The first
 /// one present wins, so a hunter that writes both `manufacturer` and `vendor`
@@ -144,49 +152,16 @@ fn scalar(raw: &str) -> String {
     if matches!(text, "-" | "?" | "null") { String::new() } else { text.to_string() }
 }
 
-/// Unix milliseconds from the RFC 3339 UTC stamps the tracker writes
-/// (`2026-09-27T05:31:57.000Z`, fraction optional). Compared as numbers, not
-/// strings: `…57Z` sorts after `…57.500Z` as text and before it as time.
-pub fn unix_ms(stamp: &str) -> Option<i64> {
-    let s = stamp.trim().strip_suffix('Z')?;
-    let (date, time) = s.split_once('T')?;
-    let mut d = date.splitn(3, '-').map(|p| p.parse::<i64>().ok());
-    let (y, mo, day) = (d.next()??, d.next()??, d.next()??);
-    let (hms, frac) = time.split_once('.').unwrap_or((time, ""));
-    let mut t = hms.splitn(3, ':').map(|p| p.parse::<i64>().ok());
-    let (h, mi, sec) = (t.next()??, t.next()??, t.next()??);
-    let ms = if frac.is_empty() {
-        0
-    } else {
-        let digits: String = frac.chars().take(3).collect();
-        format!("{digits:0<3}").parse::<i64>().ok()?
-    };
-    // Days from civil, Howard Hinnant's algorithm. No calendar crate for one sum.
-    let y = if mo <= 2 { y - 1 } else { y };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = (mo + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe - 719_468;
-    Some(((days * 24 + h) * 60 + mi) * 60_000 + sec * 1000 + ms)
-}
-
 /// Read a presence document as online / offline. `None` for anything that is
 /// not one — `Discovery/_engine/status`, a v1 record, bytes nobody can parse —
 /// so a stray document never reads as a device going offline.
+///
+/// THE CONTRACT'S RULE, NOT A COPY OF IT (2026-10-30 audit): this crate takes
+/// `apkaudio-contracts` from the SDK tag, so the parse (exactly the three keys)
+/// and the rule (`lastOnline` later than `lastOffline`, compared as time) are
+/// `apkaudio_contracts::discovery_presence`'s own.
 pub fn presence_online(payload: &[u8]) -> Option<bool> {
-    let value: Value = serde_json::from_slice(payload).ok()?;
-    let map = value.as_object()?;
-    if !map.contains_key("lastOnline") || !map.contains_key("lastOffline") {
-        return None;
-    }
-    let at = |k: &str| map.get(k).and_then(Value::as_str).and_then(unix_ms);
-    Some(match (at("lastOnline"), at("lastOffline")) {
-        (None, _) => false,
-        (Some(_), None) => true,
-        (Some(on), Some(off)) => on > off,
-    })
+    discovery_presence::parse(payload).map(|doc| discovery_presence::is_online(&doc))
 }
 
 /// One device as the join sees it right now.
@@ -241,7 +216,7 @@ impl Discovered {
     /// Fold one message in. Returns the presence topics whose [`Sighting`] may
     /// have changed — empty for a message this join does not read.
     pub fn ingest(&mut self, topic: &str, payload: &[u8]) -> Vec<String> {
-        if topic.starts_with(DISCOVERY_ROOT) {
+        if topic.starts_with(DISCOVERY_ROOT.as_str()) {
             return self.ingest_presence(topic, payload);
         }
         if device_prefix_ok(topic) {
@@ -369,7 +344,7 @@ impl Discovered {
 /// `APK.audio/Discovery/{protocol}/{deviceId}` → its two names. Exactly two
 /// segments, and neither empty.
 fn split_presence(topic: &str) -> Option<(&str, &str)> {
-    let rest = topic.strip_prefix(DISCOVERY_ROOT)?;
+    let rest = topic.strip_prefix(DISCOVERY_ROOT.as_str())?;
     let (protocol, device_id) = rest.split_once('/')?;
     if protocol.is_empty() || device_id.is_empty() || device_id.contains('/') {
         return None;
@@ -381,7 +356,7 @@ fn split_presence(topic: &str) -> Option<(&str, &str)> {
 /// subtree names hardware: `{proto}/config` is an AGENT, which `element.rs`'s
 /// header refuses for the same reason.
 fn device_prefix_ok(path: &str) -> bool {
-    let Some(rest) = path.strip_prefix(PROTOCOLS_ROOT) else { return false };
+    let Some(rest) = path.strip_prefix(PROTOCOLS_ROOT.as_str()) else { return false };
     let mut parts = rest.splitn(3, '/');
     matches!(
         (parts.next(), parts.next(), parts.next()),
@@ -511,13 +486,30 @@ mod tests {
     }
 
     #[test]
+    fn the_roots_are_the_contracts_and_the_link_is_the_runners() {
+        assert_eq!(DISCOVERY_ROOT.as_str(), "APK.audio/Discovery/");
+        assert_eq!(PROTOCOLS_ROOT.as_str(), "APK.audio/System/Protocols/");
+        assert_eq!(LINK_LEAF, "presence_topic");
+    }
+
+    #[test]
     fn stamps_compare_as_time_not_as_text() {
-        assert!(unix_ms("2026-09-27T05:31:57.500Z") > unix_ms("2026-09-27T05:31:57Z"));
-        assert_eq!(unix_ms("1970-01-01T00:00:00.000Z"), Some(0));
-        assert_eq!(unix_ms("2026-09-17T06:27:37.000Z"), Some(1_789_626_457_000));
-        assert_eq!(unix_ms("not a stamp"), None);
-        let doc = br#"{"lastOnline":"2026-09-27T05:31:57.5Z","lastOffline":"2026-09-27T05:31:57Z","lastDiscovered":null}"#;
+        // `…57Z` sorts after `…57.500Z` as text and before it as time. The
+        // stamps are the contract's shape (millisecond fraction or none).
+        let doc = br#"{"lastOnline":"2026-09-27T05:31:57.500Z","lastOffline":"2026-09-27T05:31:57Z","lastDiscovered":null}"#;
         assert_eq!(presence_online(doc), Some(true));
         assert_eq!(presence_online(br#"{"lastOnline":null,"lastOffline":null,"lastDiscovered":null}"#), Some(false));
+    }
+
+    #[test]
+    fn a_document_that_is_not_exactly_presence_is_not_read_as_presence() {
+        // The contract's parse: the three keys and only them. A v1 record or
+        // identity leaking into Discovery/ must never read as "offline".
+        assert_eq!(presence_online(br#"{"lastOnline":"2026-09-27T05:31:57.000Z","lastOffline":null}"#), None);
+        assert_eq!(presence_online(br#"{"status":"online"}"#), None);
+        assert_eq!(
+            presence_online(br#"{"lastOnline":"2026-09-27T05:31:57.000Z","lastOffline":null,"lastDiscovered":null,"make":"x"}"#),
+            None
+        );
     }
 }

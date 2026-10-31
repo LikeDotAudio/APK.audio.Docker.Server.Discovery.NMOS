@@ -2,9 +2,11 @@
 
 Part of the **APK.audio** contracts framework (`contracts/` at the APK.audio repository root:
 `@apkaudio/contracts` for TypeScript, `apkaudio-contracts` for Rust, `apkaudio_contracts` for Python).
-`apkaudio-nmos-bridge` cannot take a path dependency from its build context, so it **restates** two contract
-rules and names their twins: presence (`src/discovered.rs` ↔ `contracts/rust/src/discovery_presence.rs`) and
-broker credentials (`src/config.rs` ↔ `contracts/rust/src/broker_auth.rs`).
+`apkaudio-nmos-bridge` (0.2.0) takes `apkaudio-contracts` and `apk-plugin-runner` from APK.plugin.SDK at
+`tag = "sdk-v0.5"` (git, so it works from the `../SRC` build context) and **calls** them: presence
+(`apkaudio_contracts::discovery_presence::{parse, is_online}`), broker credentials
+(`apkaudio_contracts::broker_auth::credentials`, `APK_MQTT_USERNAME`/`APK_MQTT_PASSWORD` passed through compose),
+topic roots (`apkaudio_contracts::topics` builders), and the runner's `presence::LINK_LEAF`. Nothing is restated.
 
 ---
 
@@ -22,6 +24,19 @@ Nothing in this stack publishes to the bus. `nmos-bridge` is a subscriber only.
 
 Agents (`APK.audio/System/Agents/…`) are not elements, so the bridge never registers itself.
 
+### Bus topic families read — and the version that promises them
+
+| Filter (`element::SUBSCRIPTIONS`, built on the contracts' roots) | QoS |
+|---|---|
+| `APK.audio/Discovery/+/+` | 1 |
+| `APK.audio/System/Protocols/+/Device/#` | 0 (bulk retained replay; see `element.rs`) |
+| `APK.audio/System/BareMetal/#` | 1 |
+
+`apkaudio-nmos-bridge` **0.2.0** reads exactly these three. A rename of any of them in Discovery, the runner or
+BareMetal is a breaking change for this crate: bump its MINOR (0.x) and update this table — the unit test
+`element::tests::the_subscriptions_are_the_three_contract_families` fails until you do. Presence documents are
+read by the contract's parse (exactly `lastOnline`, `lastOffline`, `lastDiscovered`; stamps `…Z` or `….mmmZ`).
+
 ### What it writes — to the NMOS registry, not the bus
 
 IS-04 Registration API `POST`s to `registry_host:3210`: one Node, and per element one Device labelled
@@ -38,4 +53,10 @@ Registry expiry interval 12 s (`SRC/conf/registry.json`). No authentication; the
 ## Validation
 
 The contracts validator runs from the repository root: `npm --prefix contracts run validate`.
-This stack's own checks are `cargo test` in `SRC/bridge`, `SRC/paging_audit.py` and `SRC/nmos_rig.py`.
+This stack's own checks: `SRC/test.sh` (cargo test --locked, the Python tools, compose config, docker build),
+plus `SRC/paging_audit.py` and `SRC/nmos_rig.py` against a running bench.
+
+## Self-described endpoints
+
+`NMOS-Dev` carries `audio.apk.purpose` and `audio.apk.endpoint.1..10` (the ten IS-04/05/07/09 and bridge rows),
+which DockTor's `K8/endpoints.sh` reads instead of hand-kept rows.

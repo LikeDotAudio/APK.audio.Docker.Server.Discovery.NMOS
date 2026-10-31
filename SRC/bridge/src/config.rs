@@ -173,19 +173,11 @@ impl Config {
         }
     }
 
-    /// The broker credentials, if this process has any.
-    ///
-    /// Both variables must be present and non-empty. A username with no
-    /// password is not a partial credential to be attempted — it would connect
-    /// anonymously while looking authenticated in the process environment.
-    /// Twin of `contracts/rust/src/broker_auth.rs::credentials`.
+    /// The broker credentials, if this process has any — the contract's own
+    /// policy (`apkaudio_contracts::broker_auth`, APK_MQTT_USERNAME/PASSWORD,
+    /// both or neither), called rather than restated (2026-10-30 audit).
     pub fn credentials(&self) -> Option<(String, String)> {
-        let username = env::var("APK_MQTT_USERNAME").ok()?;
-        let password = env::var("APK_MQTT_PASSWORD").ok()?;
-        if username.trim().is_empty() || password.is_empty() {
-            return None;
-        }
-        Some((username, password))
+        apkaudio_contracts::broker_auth::credentials()
     }
 
     /// One line for the boot log: who this run connects as, never the secret.
