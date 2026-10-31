@@ -43,6 +43,16 @@ IS-04 Registration API `POST`s to `registry_host:3210`: one Node, and per elemen
 `APK:audio:…` with one Sender and one Receiver; ids are UUIDv5 of the element's bus identity; lease renewed
 every 2 s; stale at 90 s, forgotten at 300 s. Its own IS-04 Node API on `:3218` is read-only (`405` on writes).
 
+### What it publishes about itself — `GET :3218/x-catalog`
+
+`Catalog::decisions()` (`SRC/bridge/src/catalog.rs`), schema `apk.audio/nmos-bridge-catalog@1`, also at
+`/x-nmos/node/v1.3/x-catalog`; `503` until first built. Refreshed at most once a second on the message path and on
+every heartbeat. Fields: `schema`, `bridge_version`, `api_version`, `subscriptions` (the three filters above),
+`elements[]` (`key`, `label`, `origin` baremetal|discovery, `direction`, `basis`, `evidence`, `topics`),
+`discovery[]` (`presence_topic`, `registerable`, `verdict`, `online`, `what`, `prefixes`) and `leaves[]`
+(`leaf`, `direction`, `evidence` for each BareMetal leaf seen, plus `*`). NMOS.Server `bridge.html` renders it
+instead of carrying a copy of these rules; a field changing meaning bumps the schema word.
+
 ## The NMOS surface this stack serves (all `127.0.0.1`)
 
 3209 Settings · 3210 IS-04 Registration · 3211 IS-04 Query (+ 3213 WS) · 3212 mock-node IS-04 Node ·

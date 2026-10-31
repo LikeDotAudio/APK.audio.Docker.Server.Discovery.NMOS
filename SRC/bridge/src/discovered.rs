@@ -180,6 +180,20 @@ pub struct Sighting {
 }
 
 impl Sighting {
+    /// Why this device is or is not registered, in the words the bridge page
+    /// renders — the bridge's own verdict, so no reader re-derives it.
+    pub fn verdict(&self) -> &'static str {
+        if self.registerable() {
+            "registered"
+        } else if self.prefixes.is_empty() {
+            "not registerable — no presence_topic link points here"
+        } else if !self.identity.is_known() {
+            "not registerable — the link has no make, model, class or name beside it"
+        } else {
+            "not registerable — no presence document"
+        }
+    }
+
     /// Identity known AND a presence document read. See the header.
     pub fn registerable(&self) -> bool {
         self.identity.is_known() && self.online.is_some() && !self.prefixes.is_empty()
@@ -312,6 +326,12 @@ impl Discovered {
         if !link.is_empty() {
             touched.insert(link.to_string());
         }
+    }
+
+    /// Every presence topic the join knows of: those with a presence document
+    /// and those a link points at. In topic order.
+    pub fn presence_topics(&self) -> BTreeSet<String> {
+        self.presence.keys().chain(self.links.values()).cloned().collect()
     }
 
     /// The device at a presence topic, as both documents currently say.

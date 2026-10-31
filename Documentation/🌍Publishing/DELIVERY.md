@@ -27,7 +27,7 @@ The OS pages that read this registry (OS Registry, OS NMOS, OS NMOS Bridge) ship
 
 ```sh
 SRC/test.sh [--no-docker]                            # every check below that needs no bench, one command
-cd SRC/bridge && cargo test --locked                 # 107 tests
+cd SRC/bridge && cargo test --locked                 # 109 tests
 python3 SRC/nmos_tester.py                           # exit 0 against a running NMOS-Dev
 python3 SRC/paging_audit.py                          # every resource stable across page sizes
 python3 SRC/nmos_rig.py                              # five-step flow (PATCHes a mock receiver)
@@ -64,4 +64,9 @@ Smoke (`.apk.scripts/smoke.py`): see [SMOKE.md](../%F0%9F%A7%A9Manual%20and%20Ar
   passes `APK_MQTT_USERNAME`/`APK_MQTT_PASSWORD` (`${…:-}`) to `NMOS-Dev`. Verified: `docker compose config -q`.
 - **Self-described endpoints for DockTor** — `audio.apk.purpose` + `audio.apk.endpoint.1..10` labels on
   `NMOS-Dev` (W06 handoff); DockTor's endpoints.sh can drop its ten hand rows once the container is recreated.
+- **The bridge publishes its catalog decisions** (for NMOS.Server IMPROVEMENTS #1) — `GET :3218/x-catalog`
+  (`Catalog::decisions()`, schema `apk.audio/nmos-bridge-catalog@1`; CONTRACTS.md), so NMOS.Server's
+  `bridge.html` deleted its JavaScript copy of `element.rs`/`discovered.rs`. Verified: `cargo test --locked`
+  109 passed (`the_decisions_say_what_is_held_and_why_the_rest_is_not`,
+  `x_catalog_serves_the_published_decisions_or_says_it_has_none`).
 - **Bus network and log volume** — Kept by design (PRINCIPLES.md): protected broker first, bench-wide logs.

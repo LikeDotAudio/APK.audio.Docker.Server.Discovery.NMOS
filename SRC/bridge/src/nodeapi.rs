@@ -56,6 +56,9 @@ pub struct Snapshot {
     pub senders: BTreeMap<String, Value>,
     pub receivers: BTreeMap<String, Value>,
     pub bus_connected: bool,
+    /// `Catalog::decisions()`, refreshed by `main.rs` (at most once a second
+    /// on the message path, and on every sweep). `Null` until the first.
+    pub catalog: Value,
 }
 
 impl Snapshot {
@@ -107,6 +110,16 @@ pub const COLLECTIONS: [&str; 5] = ["devices", "sources", "flows", "senders", "r
 pub fn route(path: &str, snapshot: &Snapshot) -> (u16, Value) {
     let base = format!("/x-nmos/node/{}", crate::nmos::API_VERSION);
     let trimmed = path.trim_end_matches('/');
+
+    // THE CATALOG'S DECISIONS (2026-10-30 audit) — beside the IS-04 tree, not
+    // in it: an APK extension, like x-manifest. NMOS.Server bridge.html reads it.
+    if trimmed == "/x-catalog" || trimmed == format!("{base}/x-catalog") {
+        return if snapshot.catalog.is_null() {
+            (503, json!({ "code": 503, "error": "the catalog has not been published yet" }))
+        } else {
+            (200, snapshot.catalog.clone())
+        };
+    }
 
     if trimmed == "/x-manifest" {
         return (
@@ -338,6 +351,15 @@ mod tests {
         let (status, body) = route("/x-nmos/node/v1.3/widgets", &snapshot());
         assert_eq!(status, 404);
         assert_eq!(body["debug"], json!("/x-nmos/node/v1.3/widgets"));
+    }
+
+    #[test]
+    fn x_catalog_serves_the_published_decisions_or_says_it_has_none() {
+        let mut s = snapshot();
+        assert_eq!(route("/x-catalog", &s).0, 503);
+        s.catalog = json!({ "schema": "apk.audio/nmos-bridge-catalog@1", "elements": [] });
+        assert_eq!(route("/x-catalog", &s), (200, s.catalog.clone()));
+        assert_eq!(route("/x-nmos/node/v1.3/x-catalog/", &s).0, 200);
     }
 
     #[test]

@@ -69,9 +69,9 @@ files directly. Each one's exit status is its verdict.
 
 Measured 2026-10-30:
 
-- `SRC/test.sh` — 107 bridge tests (`cargo test --locked`), the Python tools, compose config and
+- `SRC/test.sh` — 109 bridge tests (`cargo test --locked`), the Python tools, compose config and
   `docker build --target nmos-dev`; exit 0.
-- `cargo test --locked` in `SRC/bridge` — 107 passed.
+- `cargo test --locked` in `SRC/bridge` — 109 passed.
 - `python3 SRC/nmos_tester.py` — exit 0 against the running `NMOS-Dev`.
 - `python3 SRC/paging_audit.py` — every resource stable across page sizes (117 receivers/flows, 118 sources).
 - `docker compose config -q` passes.

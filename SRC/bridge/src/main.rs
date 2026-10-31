@@ -76,6 +76,8 @@ fn now_secs() -> u64 {
 /// Everything the three threads share.
 struct Bridge {
     identity: NodeIdentity,
+    /// When the catalog's decisions were last copied into the snapshot (ms).
+    catalog_published: std::sync::atomic::AtomicU64,
     /// `None` in `--dry-run`: nothing is registered and nothing is deleted.
     registry: Option<RegistryClient>,
     catalog: Mutex<Catalog>,
@@ -86,6 +88,28 @@ struct Bridge {
 }
 
 impl Bridge {
+    /// Copy `Catalog::decisions()` into the Node API snapshot (`/x-catalog`).
+    /// `force` = always (the sweep); otherwise at most once a second, so a
+    /// telemetry burst or the retained replay does not rebuild it per message.
+    fn publish_catalog(&self, force: bool) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let last = self.catalog_published.load(Ordering::Relaxed);
+        if !force && now.saturating_sub(last) < 1_000 {
+            return;
+        }
+        self.catalog_published.store(now, Ordering::Relaxed);
+        let decisions = match self.catalog.lock() {
+            Ok(catalog) => catalog.decisions(),
+            Err(_) => return,
+        };
+        if let Ok(mut snapshot) = self.snapshot.write() {
+            snapshot.catalog = decisions;
+        }
+    }
+
     /// Put the node into the registry. Everything else depends on it existing.
     fn register_node(&self) -> bool {
         let Some(registry) = &self.registry else { return true };
@@ -279,6 +303,7 @@ fn main() {
         )),
         snapshot,
         node_live: AtomicBool::new(false),
+        catalog_published: std::sync::atomic::AtomicU64::new(0),
     });
 
     println!("\x1b[1mnmos-bridge\x1b[0m — the DataBus, as an NMOS node");
@@ -340,6 +365,7 @@ fn main() {
                 for change in changes {
                     bridge.apply(change);
                 }
+                bridge.publish_catalog(false);
             }
             Ok(_) => {}
             Err(e) => {
@@ -401,6 +427,9 @@ fn heartbeat_loop(bridge: Arc<Bridge>, interval: u64, sweep_every: u64) {
                 bridge.apply(change);
             }
         }
+        // Every heartbeat, so the last messages of a burst the rate limit
+        // skipped reach /x-catalog within one interval.
+        bridge.publish_catalog(true);
     }
 }
 

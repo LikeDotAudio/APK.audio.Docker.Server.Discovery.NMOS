@@ -264,6 +264,13 @@ impl Element {
 /// tail. `contracts/src/topics/tree.ts` explains why that tail cannot be
 /// bounded — four of the six bare-metal targets are addressed by host and two
 /// are single devices with no host segment at all.
+/// [`leaf_meaning`] as the words the catalog document publishes, so a reader
+/// renders the bridge's decision for a leaf instead of transcribing the match.
+pub fn leaf_verdict(leaf: &str) -> (&'static str, &'static str) {
+    let (direction, evidence) = leaf_meaning(leaf);
+    (direction.label(), evidence.map(Evidence::label).unwrap_or("none"))
+}
+
 fn leaf_meaning(leaf: &str) -> (Direction, Option<Evidence>) {
     match leaf {
         // The element emitting. Proof it is running, and a sender.

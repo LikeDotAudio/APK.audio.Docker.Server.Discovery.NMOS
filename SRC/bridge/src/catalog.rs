@@ -73,8 +73,13 @@
 //! a `model` leaf re-registers the device its prefix links to. PLAN-3367.01.
 
 use crate::discovered::Discovered;
-use crate::element::{fold, observe, observe_sighting, Element, Evidence, Observation, Origin};
-use std::collections::BTreeMap;
+use crate::element::{fold, leaf_verdict, observe, observe_sighting, Element, Evidence, Observation, Origin};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The schema word of [`Catalog::decisions`]. Bumped when a field changes
+/// meaning; readers (NMOS.Server bridge.html) check it.
+pub const DECISIONS_SCHEMA: &str = "apk.audio/nmos-bridge-catalog@1";
 
 /// What the registry has to be told.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -118,6 +123,83 @@ impl Catalog {
     /// Everything known right now, in a stable order.
     pub fn elements(&self) -> impl Iterator<Item = &Element> {
         self.entries.values().map(|e| &e.element)
+    }
+
+    /// THE CATALOG'S DECISIONS, PUBLISHED (2026-10-30 audit). What the bridge
+    /// holds and why, served on its Node API at `/x-catalog`, so a reader
+    /// (NMOS.Server `bridge.html`) renders the bridge's own verdicts instead of
+    /// carrying a JavaScript copy of `element.rs` / `discovered.rs`.
+    ///
+    /// `elements`: every element held, with the topics it stands on.
+    /// `discovery`: every presence topic the join knows, registered or not, and
+    /// the reason. `leaves`: the meaning of each last segment the bridge has
+    /// seen under BareMetal, plus `*` (any other leaf).
+    pub fn decisions(&self) -> Value {
+        let mut leaves: BTreeSet<String> = BTreeSet::new();
+        let elements: Vec<Value> = self
+            .elements()
+            .map(|e| {
+                let origin = match &e.origin {
+                    Origin::Discovery { .. } => "discovery",
+                    Origin::BareMetal { .. } => "baremetal",
+                };
+                if origin == "baremetal" {
+                    for topic in &e.topics {
+                        if let Some((_, leaf)) = topic.rsplit_once('/') {
+                            leaves.insert(leaf.to_string());
+                        }
+                    }
+                }
+                json!({
+                    "key": e.key,
+                    "label": e.label,
+                    "origin": origin,
+                    "direction": e.direction.label(),
+                    "basis": e.basis.label(),
+                    "evidence": e.evidence.label(),
+                    "topics": e.topics,
+                })
+            })
+            .collect();
+        let discovery: Vec<Value> = self
+            .discovered
+            .presence_topics()
+            .iter()
+            .filter_map(|t| self.discovered.sighting(t))
+            .map(|s| {
+                let what = [&s.identity.class, &s.identity.model, &s.identity.name, &s.identity.make]
+                    .into_iter()
+                    .find(|v| !v.is_empty())
+                    .cloned()
+                    .unwrap_or_default();
+                json!({
+                    "presence_topic": s.presence_topic,
+                    "registerable": s.registerable(),
+                    "verdict": s.verdict(),
+                    "online": s.online,
+                    "what": what,
+                    "prefixes": s.prefixes,
+                })
+            })
+            .collect();
+        let mut leaf_rules: Vec<Value> = leaves
+            .iter()
+            .map(|leaf| {
+                let (direction, evidence) = leaf_verdict(leaf);
+                json!({ "leaf": leaf, "direction": direction, "evidence": evidence })
+            })
+            .collect();
+        let (direction, evidence) = leaf_verdict("");
+        leaf_rules.push(json!({ "leaf": "*", "direction": direction, "evidence": evidence }));
+        json!({
+            "schema": DECISIONS_SCHEMA,
+            "bridge_version": env!("CARGO_PKG_VERSION"),
+            "api_version": crate::nmos::API_VERSION,
+            "subscriptions": crate::element::SUBSCRIPTIONS.as_slice(),
+            "elements": elements,
+            "discovery": discovery,
+            "leaves": leaf_rules,
+        })
     }
 
     /// Fold one bus message in. `now` is unix seconds.
@@ -389,5 +471,29 @@ mod tests {
         let mut c = catalog();
         assert!(c.apply("APK.audio/System/BareMetal/Nothing/config", b"", 1_000).is_empty());
         assert_eq!(c.elements().count(), 0);
+    }
+
+    #[test]
+    fn the_decisions_say_what_is_held_and_why_the_rest_is_not() {
+        let mut c = catalog();
+        c.apply("APK.audio/System/BareMetal/HAL_Fader/status", b"{}", 1_000);
+        c.apply("APK.audio/System/BareMetal/HAL_Fader/config", b"{}", 1_000);
+        // A presence document with no link: known to the join, not registerable.
+        c.apply(PRESENCE, br#"{"lastOnline":"2026-09-27T05:31:57.000Z","lastOffline":null,"lastDiscovered":null}"#, 1_000);
+        let d = c.decisions();
+        assert_eq!(d["schema"], DECISIONS_SCHEMA);
+        assert_eq!(d["subscriptions"].as_array().unwrap().len(), 3);
+        let el = &d["elements"][0];
+        assert_eq!(el["key"], "BareMetal/HAL_Fader");
+        assert_eq!(el["origin"], "baremetal");
+        assert_eq!(el["evidence"], "status");
+        let seen = &d["discovery"][0];
+        assert_eq!(seen["presence_topic"], PRESENCE);
+        assert_eq!(seen["registerable"], false);
+        assert_eq!(seen["verdict"], "not registerable — no presence_topic link points here");
+        let leaves: Vec<&str> = d["leaves"].as_array().unwrap().iter().map(|l| l["leaf"].as_str().unwrap()).collect();
+        assert_eq!(leaves, ["config", "status", "*"]);
+        assert_eq!(d["leaves"][1]["direction"], "source");
+        assert_eq!(d["leaves"][2]["direction"], "undirected");
     }
 }
