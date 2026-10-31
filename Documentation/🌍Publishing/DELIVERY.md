@@ -19,7 +19,7 @@ The OS pages that read this registry (OS Registry, OS NMOS, OS NMOS Bridge) ship
    bump the pointer in the root.
 2. Rebuild on the bench: `PODS/POD.manager/MANAGER.Docktor/K8/up-stack.sh 'PROTOCOL.discovery.NMOS'`, or
    `APK_NMOS_PROFILES=conformance …/K8/up.sh` for the suite. `NMOS-Dev` builds the bridge in a
-   `rust:1.94` stage from `SRC/bridge` (`--locked`). The facade builds from the APK.audio root, so a change
+   `rust:1.94` stage from `SRC/bridge` (`--locked`). The facade (PLUGIN.NMOS_CONTROL's Dockerfile) builds from the APK.audio root, so a change
    in `PLUGIN.NMOS_CONTROL` or the Discovery Engine workspace rebuilds it too.
 3. Upstream images move only when the digests in `Docker/Dockerfile` are edited.
 
@@ -31,7 +31,7 @@ cd SRC/bridge && cargo test --locked                 # 109 tests
 python3 SRC/nmos_tester.py                           # exit 0 against a running NMOS-Dev
 python3 SRC/paging_audit.py                          # every resource stable across page sizes
 python3 SRC/nmos_rig.py                              # five-step flow (PATCHes a mock receiver)
-python3 SRC/is0404.py --up                           # AMWA IS-04-04 against the facade, vs baseline
+python3 PODS/POD.THICK/PLUGINS/PLUGIN.NMOS_CONTROL/SRC/conformance/is0404.py --up   # AMWA IS-04-04 vs baseline (PLUGIN.NMOS_CONTROL owns it)
 docker compose -f Docker/docker-compose.yml config -q
 ```
 
@@ -40,7 +40,6 @@ Smoke (`.apk.scripts/smoke.py`): see [SMOKE.md](../%F0%9F%A7%A9Manual%20and%20Ar
 ## Not automated
 
 - No CI workflow in this repository (house rule: checks run by hand); `SRC/test.sh` is the one command.
-- The conformance run and its baseline (`is0404.baseline.json`) are refreshed by hand.
 - Nothing rebuilds `NMOS-Dev` or the facade when this repo or `PLUGIN.NMOS_CONTROL` changes.
 
 ## Delivered from the 2026-10-30 audit
@@ -70,3 +69,7 @@ Smoke (`.apk.scripts/smoke.py`): see [SMOKE.md](../%F0%9F%A7%A9Manual%20and%20Ar
   109 passed (`the_decisions_say_what_is_held_and_why_the_rest_is_not`,
   `x_catalog_serves_the_published_decisions_or_says_it_has_none`).
 - **Bus network and log volume** — Kept by design (PRINCIPLES.md): protected broker first, bench-wide logs.
+- **Facade and IS-04-04 ratchet moved to PLUGIN.NMOS_CONTROL** — its 00575d9 owns `Docker/Dockerfile.facade` and
+  `SRC/conformance/is0404.py` + baseline; the `nmos-facade` service here builds that Dockerfile and this repo's
+  three copies are deleted. Verified: `docker compose -f Docker/docker-compose.yml config -q` (also with
+  `--profile conformance`).

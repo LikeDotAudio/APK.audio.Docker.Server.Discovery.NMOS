@@ -15,7 +15,7 @@ xdg-open http://127.0.0.1:3208/                                             # sa
 python3 SRC/nmos_tester.py [--registry H:P] [--path P]                      # what is in the registry
 python3 SRC/paging_audit.py                                                 # paging stable at every size
 python3 SRC/nmos_rig.py [--up]                                              # testSchema.md's five steps (PATCHes!)
-python3 SRC/is0404.py [--up] [--set-baseline]                               # AMWA IS-04-04 vs baseline
+python3 PODS/POD.THICK/PLUGINS/PLUGIN.NMOS_CONTROL/SRC/conformance/is0404.py [--up] [--set-baseline]   # AMWA IS-04-04 vs baseline (owned there)
 cargo run --manifest-path SRC/bridge/Cargo.toml -- --dry-run --for 10
 ```
 
@@ -25,7 +25,7 @@ cargo run --manifest-path SRC/bridge/Cargo.toml -- --dry-run --for 10
 |---|---|---|
 | `NMOS-Dev` | `Docker/Dockerfile` target `nmos-dev` (base `rhastie/nmos-cpp@sha256:…`), context `SRC/` | `entrypoint-nmos-dev.sh`: mDNSResponder → nginx (sandbox, `SRC/sandbox/`) → `nmos-cpp-registry /home/registry.json` (waits for 3211) → `nmos-cpp-node /home/node.json` → `nmos-bridge` in a restart loop → wait on registry and node; exit when either dies |
 | `NMOS-Testing` | target `nmos-testing` (base `amwa/nmos-testing@sha256:…`) + `SRC/conf/UserConfig.py` | AMWA suite on 5000/5001; `conformance` profile |
-| `APK-NMOS-Facade` | `Docker/Dockerfile.facade`, context the APK.audio root | `answer_the_suite 0.0.0.0 5001`, the `apkaudio-nmos-control` example from `PODS/POD.THICK/PLUGINS/PLUGIN.NMOS_CONTROL/SRC`, built in the Discovery Engine workspace; `conformance` profile, `restart: "no"` |
+| `APK-NMOS-Facade` | `PODS/POD.THICK/PLUGINS/PLUGIN.NMOS_CONTROL/Docker/Dockerfile.facade` (owned there), context the APK.audio root | `answer_the_suite 0.0.0.0 5001`, the `apkaudio-nmos-control` example from `PODS/POD.THICK/PLUGINS/PLUGIN.NMOS_CONTROL/SRC`, built in the Discovery Engine workspace; `conformance` profile, `restart: "no"` |
 
 `NMOS-Dev` is on network `protocols` (aliases `nmos-registry`, `nmos-node`, `nmos-sandbox`, `nmos-bridge`) and
 `apk-audio_default` (to reach `broker`).
@@ -72,5 +72,5 @@ distinct: `ss -ltnp` shows each one held by exactly the process it belongs to.
 | `SRC/conf/UserConfig.py` | AMWA suite config |
 | `SRC/sandbox/` | dashboard on 3208 |
 | `SRC/bridge/` | our crate, its own workspace, `Cargo.lock` committed |
-| `SRC/*.py`, `SRC/is0404.baseline.json` | probes, rig, paging audit, IS-04-04 baseline |
+| `SRC/*.py` | probes, rig, paging audit |
 | `Documentation/🤝Standards and Protocols/Protocols/nmos/` | `testSchema.md` and the spec notes |

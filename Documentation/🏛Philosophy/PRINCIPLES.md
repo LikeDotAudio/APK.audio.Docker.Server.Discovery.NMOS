@@ -52,15 +52,13 @@ Every published port is `127.0.0.1` (compose `ports:`). The facade publishes not
 
 ## Assert, don't print
 
-`SRC/nmos_rig.py` and `SRC/paging_audit.py` exit non-zero naming what disagreed; `SRC/is0404.py` compares
-the suite run against `SRC/is0404.baseline.json`.
+`SRC/nmos_rig.py` and `SRC/paging_audit.py` exit non-zero naming what disagreed (the IS-04-04 ratchet now lives
+with the controller it grades, in PLUGIN.NMOS_CONTROL `SRC/conformance/`).
 
 ## Where it falls short
 
 - One container runs four processes (mDNSResponder, nginx, two nmos-cpp daemons) plus the bridge under a
   shell, not a supervisor; nginx dying is not noticed.
-- The facade (`Docker/Dockerfile.facade`) and the IS-04-04 ratchet (`SRC/is0404.py`) still live here though
-  they build and grade PLUGIN.NMOS_CONTROL; moving them is handed to that repo.
 
 ## Contracts are called, not restated
 

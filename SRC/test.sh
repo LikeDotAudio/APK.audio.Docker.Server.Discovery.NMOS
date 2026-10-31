@@ -9,7 +9,7 @@
 #   2. the Python tools compile
 #   3. docker compose config -q (this file alone)
 #   4. docker build --target nmos-dev (the bridge's --locked release build inside)
-# NOT HERE: SRC/is0404.py (the AMWA IS-04-04 ratchet) needs the `conformance`
+# NOT HERE: the AMWA IS-04-04 ratchet (PLUGIN.NMOS_CONTROL SRC/conformance/is0404.py) needs the `conformance`
 # profile up — run it by hand after `APK_NMOS_PROFILES=conformance up.sh`.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"

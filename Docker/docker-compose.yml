@@ -138,7 +138,10 @@ services:
       # resolved under it, which is the `lstat .../APK:PODS/APK:PODS` every
       # mount of this stack failed on.
       context: "../../../.."
-      dockerfile: "PODS/POD.protocols/PROTOCOL.discovery.NMOS/Docker/Dockerfile.facade"
+      # OWNED BY PLUGIN.NMOS_CONTROL since the 2026-10-30 audit (its 00575d9):
+      # the crate, this image and the IS-04-04 ratchet (its SRC/conformance/) are
+      # one thing, and this compose only runs it beside the suite.
+      dockerfile: "PODS/POD.THICK/PLUGINS/PLUGIN.NMOS_CONTROL/Docker/Dockerfile.facade"
     image: apkaudio-nmos-facade:local
     container_name: APK-NMOS-Facade
     restart: "no"

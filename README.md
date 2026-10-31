@@ -22,7 +22,7 @@ profile it adds the AMWA **NMOS Testing** suite and our controller-under-test **
 |---|---|---|---|
 | `NMOS-Dev` | `apkaudio-nmos:local`, Dockerfile target `nmos-dev` on `rhastie/nmos-cpp@sha256:c54c8de…` | 3208 sandbox · 3209 Settings · 3210 IS-04 Registration · 3211 Query · 3212 Node · 3213 Query WS · 3215 IS-05 + IS-08 · 3216 IS-07 · 3217 IS-07 WS · 3218 bridge Node API · 10641 IS-09 | registry + mock node (`how_many: 5`) + nginx + `nmos-bridge`. On networks `protocols` (aliases `nmos-registry`, `nmos-node`, `nmos-sandbox`, `nmos-bridge`) and `apk-audio_default` (to reach `broker`) |
 | `NMOS-Testing` | `nmos-testing:local`, target `nmos-testing` on `amwa/nmos-testing@sha256:99a411d…`, our `SRC/conf/UserConfig.py` | 5000 GUI/API · 5001 facade | `profiles: ["conformance"]` |
-| `APK-NMOS-Facade` | `apkaudio-nmos-facade:local`, `Docker/Dockerfile.facade` | — | the controller under test (`answer_the_suite 0.0.0.0 5001`); `profiles: ["conformance"]`, `restart: "no"`. Built from the Discovery Engine workspace (`PLUGIN.NMOS_CONTROL/SRC`) |
+| `APK-NMOS-Facade` | `apkaudio-nmos-facade:local`, `PODS/POD.THICK/PLUGINS/PLUGIN.NMOS_CONTROL/Docker/Dockerfile.facade` (owned there) | — | the controller under test (`answer_the_suite 0.0.0.0 5001`); `profiles: ["conformance"]`, `restart: "no"`. Built from the Discovery Engine workspace (`PLUGIN.NMOS_CONTROL/SRC`) |
 
 `SRC/entrypoint-nmos-dev.sh` (PID 1) starts mDNSResponder, nginx, `nmos-cpp-registry` (waits for the Query
 API), `nmos-cpp-node`, then `nmos-bridge` in a restart loop, and then stays up exactly as long as the registry and the
@@ -60,7 +60,7 @@ cargo run --manifest-path PODS/POD.protocols/PROTOCOL.discovery.NMOS/SRC/bridge/
 | `nmos_tester.py` | The probe: `GET` the Query API (`--registry`, `--path`, `--timeout`) |
 | `paging_audit.py` | Asserts every resource returns the same total at every page size (`--query`) |
 | `nmos_rig.py` | The five steps of `testSchema.md` as assertions — **step 4 PATCHes a route onto a mock-node receiver** (`--up` starts the stack) |
-| `is0404.py` | Runs AMWA IS-04-04 (Controller) against the facade and compares with `is0404.baseline.json` (`--up`, `--set-baseline`, `--timeout`) |
+| — | The AMWA IS-04-04 ratchet moved to `PODS/POD.THICK/PLUGINS/PLUGIN.NMOS_CONTROL/SRC/conformance/is0404.py` (+ baseline) with the facade |
 
 No root gate runner calls these (the old `check.sh` NMOS lanes were deleted in 2240c51e5); run the
 files directly. Each one's exit status is its verdict.
@@ -75,7 +75,7 @@ Measured 2026-10-30:
 - `python3 SRC/nmos_tester.py` — exit 0 against the running `NMOS-Dev`.
 - `python3 SRC/paging_audit.py` — every resource stable across page sizes (117 receivers/flows, 118 sources).
 - `docker compose config -q` passes.
-- `docker build -f Docker/Dockerfile.facade .` from the APK.audio root — builds `answer_the_suite` from the
+- `docker build -f PODS/POD.THICK/PLUGINS/PLUGIN.NMOS_CONTROL/Docker/Dockerfile.facade .` from the APK.audio root — builds `answer_the_suite` from the
   Discovery Engine workspace; the container answers on 5001.
 - `NMOS-Dev` image: killing `nmos-cpp-node` or `nmos-cpp-registry` exits the container with status 1.
 - `cargo run --bin nmos-simulation -- --dry-run` finds `PODS/POD.THIN/OS/Simulation/Bench.json`.
