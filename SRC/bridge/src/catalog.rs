@@ -71,8 +71,20 @@
 //! documents joined by a link (`discovered.rs`), so the catalog owns that
 //! join's state and a message may change the device on the OTHER end of it —
 //! a `model` leaf re-registers the device its prefix links to. PLAN-3367.01.
+//!
+//! # A registry record is never registered again
+//!
+//! PLUGIN.NMOS_CONTROL reads the registry and says every Device in it on the
+//! bus as `Discovery/nmos_device/…`. Registering those as devices of the
+//! DataBus node made a loop: each poll turned every bridge Device into a
+//! sighting, every sighting into a new bridge Device, and the registry grew by
+//! a generation every 15 s — 11,722 of its 11,844 Devices on 2026-10-31 were
+//! echoes with `make: APK:audio:DataBus`, and NMOS-Dev held a core (ROAD-3471).
+//! So presence under a `mirror_protocols` token is dropped before the join
+//! (never online ⇒ never registerable), and a sighting whose make is this
+//! node's own label is refused whatever token it came under.
 
-use crate::discovered::Discovered;
+use crate::discovered::{Discovered, Sighting, DISCOVERY_ROOT};
 use crate::element::{fold, leaf_verdict, observe, observe_sighting, Element, Evidence, Observation, Origin};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -107,6 +119,10 @@ pub struct Catalog {
     label_prefix: String,
     stale_after: u64,
     forget_after: u64,
+    /// Presence topic heads (`APK.audio/Discovery/{protocol}/`) never read.
+    mirrors: Vec<String>,
+    /// This node's own label; a device that names it as its make is our echo.
+    own_label: Option<String>,
 }
 
 impl Catalog {
@@ -117,7 +133,34 @@ impl Catalog {
             label_prefix: label_prefix.into(),
             stale_after,
             forget_after,
+            mirrors: Vec::new(),
+            own_label: None,
         }
+    }
+
+    /// Protocols whose sightings are registry records already. See the header.
+    pub fn with_mirror_protocols<I, S>(mut self, protocols: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        self.mirrors =
+            protocols.into_iter().map(|p| format!("{}{}/", DISCOVERY_ROOT.as_str(), p.as_ref())).collect();
+        self
+    }
+
+    /// The label this node registers under. See the header.
+    pub fn with_own_label(mut self, label: impl Into<String>) -> Self {
+        self.own_label = Some(label.into());
+        self
+    }
+
+    fn is_mirror_topic(&self, topic: &str) -> bool {
+        self.mirrors.iter().any(|head| topic.starts_with(head.as_str()))
+    }
+
+    fn is_own_echo(&self, sighting: &Sighting) -> bool {
+        self.own_label.as_deref().is_some_and(|own| sighting.identity.make == own)
     }
 
     /// Everything known right now, in a stable order.
@@ -165,8 +208,10 @@ impl Catalog {
             .discovered
             .presence_topics()
             .iter()
+            .filter(|t| !self.is_mirror_topic(t))
             .filter_map(|t| self.discovered.sighting(t))
             .map(|s| {
+                let echo = self.is_own_echo(&s);
                 let what = [&s.identity.class, &s.identity.model, &s.identity.name, &s.identity.make]
                     .into_iter()
                     .find(|v| !v.is_empty())
@@ -174,8 +219,8 @@ impl Catalog {
                     .unwrap_or_default();
                 json!({
                     "presence_topic": s.presence_topic,
-                    "registerable": s.registerable(),
-                    "verdict": s.verdict(),
+                    "registerable": s.registerable() && !echo,
+                    "verdict": if echo { "not registered — this node's own Device, read back" } else { s.verdict() },
                     "online": s.online,
                     "what": what,
                     "prefixes": s.prefixes,
@@ -211,10 +256,19 @@ impl Catalog {
         if let Some(observation) = observe(topic, payload) {
             return self.apply_observation(observation, now).into_iter().collect();
         }
+        if self.is_mirror_topic(topic) {
+            return Vec::new();
+        }
         let touched = self.discovered.ingest(topic, payload);
         let mut changes = Vec::new();
         for presence_topic in touched {
             if let Some(sighting) = self.discovered.sighting(&presence_topic) {
+                if self.is_own_echo(&sighting) {
+                    // Withdraw it if an earlier identity let it in.
+                    let key = observe_sighting(&sighting).key;
+                    changes.extend(self.entries.remove(&key).map(|e| Change::Remove(e.element)));
+                    continue;
+                }
                 changes.extend(self.apply_observation(observe_sighting(&sighting), now));
             }
         }
@@ -408,6 +462,70 @@ mod tests {
         }
         assert!(matches!(c.apply(PRESENCE, b"", 1_200).as_slice(), [Change::Remove(_)]));
         assert_eq!(c.elements().count(), 0);
+    }
+
+    // ROAD-3471, as the bench had it: PLUGIN.NMOS mirrors each registry Device
+    // as System/Protocols/nmos/Device/<host_port_id> linked to NMOS_CONTROL's
+    // Discovery/nmos_device/<id> presence.
+    const NMOS_PREFIX: &str = "APK.audio/System/Protocols/nmos/Device/172_22_0_8_3212_d1";
+    const NMOS_PRESENCE: &str = "APK.audio/Discovery/nmos_device/nmos_device:d1";
+
+    fn guarded() -> Catalog {
+        catalog().with_mirror_protocols(["nmos_device"]).with_own_label("APK:audio:DataBus")
+    }
+
+    #[test]
+    fn a_device_the_registry_already_holds_is_not_registered_again() {
+        let mut c = guarded();
+        c.apply(&format!("{NMOS_PREFIX}/manufacturer"), b"f20d4d7e32cb-node", 1_000);
+        c.apply(&format!("{NMOS_PREFIX}/presence_topic"), NMOS_PRESENCE.as_bytes(), 1_000);
+        assert!(c.apply(NMOS_PRESENCE, ON, 1_000).is_empty(), "a registry record is not a new device");
+        assert_eq!(c.elements().count(), 0);
+        let d = c.decisions();
+        assert!(d["discovery"].as_array().unwrap().is_empty(), "the mirror is not even listed");
+
+        // Unguarded, the same three messages register it: that was the loop.
+        let mut open = catalog();
+        open.apply(&format!("{NMOS_PREFIX}/manufacturer"), b"f20d4d7e32cb-node", 1_000);
+        open.apply(&format!("{NMOS_PREFIX}/presence_topic"), NMOS_PRESENCE.as_bytes(), 1_000);
+        assert_eq!(open.apply(NMOS_PRESENCE, ON, 1_000).len(), 1);
+    }
+
+    #[test]
+    fn this_nodes_own_device_read_back_under_any_token_is_refused() {
+        let mut c = guarded();
+        let prefix = "APK.audio/System/Protocols/elsewhere/Device/echo";
+        let presence = "APK.audio/Discovery/elsewhere/elsewhere:echo";
+        c.apply(&format!("{prefix}/model"), b"generic", 1_000);
+        c.apply(&format!("{prefix}/presence_topic"), presence.as_bytes(), 1_000);
+        assert_eq!(c.apply(presence, ON, 1_000).len(), 1, "an unknown make registers");
+        match c.apply(&format!("{prefix}/manufacturer"), b"APK:audio:DataBus", 1_100).as_slice() {
+            [Change::Remove(e)] => assert_eq!(e.key, "Discovery/elsewhere/elsewhere:echo"),
+            other => panic!("learning it is our own echo must withdraw it, got {other:?}"),
+        }
+        assert_eq!(c.elements().count(), 0);
+    }
+
+    #[test]
+    fn a_sighting_costs_the_same_with_twelve_thousand_devices_linked() {
+        // ROAD-3471: the join scanned every link per touched topic. 12k linked
+        // devices, then 12k presence re-sightings: linear, not quadratic.
+        let mut c = catalog();
+        let n = 12_000;
+        for i in 0..n {
+            let prefix = format!("APK.audio/System/Protocols/visa/Device/D{i}");
+            c.apply(&format!("{prefix}/model"), b"34401A", 1_000);
+            c.apply(&format!("{prefix}/presence_topic"), format!("APK.audio/Discovery/visa/visa:{i}").as_bytes(), 1_000);
+        }
+        let started = std::time::Instant::now();
+        for i in 0..n {
+            c.apply(&format!("APK.audio/Discovery/visa/visa:{i}"), ON, 1_000);
+        }
+        let took = started.elapsed();
+        assert_eq!(c.elements().count(), n);
+        // Measured in debug 2026-10-31: the old link scan took 11.1 s for these
+        // 12k sightings (~1 ms each — 780/s on the bench is most of a core).
+        assert!(took < std::time::Duration::from_secs(5), "12k sightings took {took:?}");
     }
 
     #[test]

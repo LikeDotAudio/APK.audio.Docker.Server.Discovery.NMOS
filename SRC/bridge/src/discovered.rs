@@ -220,6 +220,11 @@ pub struct Discovered {
     fields: BTreeMap<String, BTreeMap<String, String>>,
     /// presence topic → online.
     presence: BTreeMap<String, bool>,
+    /// presence topic → every prefix linking to it: `links` inverted, kept in
+    /// step by [`Discovered::relink`] alone. ROAD-3471: `sighting` used to scan
+    /// every link for each touched topic, and with ~11.8k linked devices the
+    /// bridge spent a whole core on that scan.
+    targets: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Discovered {
@@ -321,9 +326,16 @@ impl Discovered {
             self.links.insert(prefix.to_string(), link.to_string())
         };
         if let Some(old) = old {
+            if let Some(set) = self.targets.get_mut(&old) {
+                set.remove(prefix);
+                if set.is_empty() {
+                    self.targets.remove(&old);
+                }
+            }
             touched.insert(old);
         }
         if !link.is_empty() {
+            self.targets.entry(link.to_string()).or_default().insert(prefix.to_string());
             touched.insert(link.to_string());
         }
     }
@@ -331,19 +343,16 @@ impl Discovered {
     /// Every presence topic the join knows of: those with a presence document
     /// and those a link points at. In topic order.
     pub fn presence_topics(&self) -> BTreeSet<String> {
-        self.presence.keys().chain(self.links.values()).cloned().collect()
+        self.presence.keys().chain(self.targets.keys()).cloned().collect()
     }
 
     /// The device at a presence topic, as both documents currently say.
     /// `None` for a topic that is not a presence topic at all.
     pub fn sighting(&self, presence_topic: &str) -> Option<Sighting> {
         let (protocol, device_id) = split_presence(presence_topic)?;
-        let prefixes: Vec<String> = self
-            .links
-            .iter()
-            .filter(|(_, target)| target.as_str() == presence_topic)
-            .map(|(prefix, _)| prefix.clone())
-            .collect();
+        // In prefix order, as the link scan this replaced returned them.
+        let prefixes: Vec<String> =
+            self.targets.get(presence_topic).map(|set| set.iter().cloned().collect()).unwrap_or_default();
         let mut identity = Identity::default();
         for prefix in &prefixes {
             if let Some(fields) = self.fields.get(prefix) {

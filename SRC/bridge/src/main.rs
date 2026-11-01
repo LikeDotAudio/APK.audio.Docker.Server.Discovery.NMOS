@@ -293,14 +293,15 @@ fn main() {
         }
     }
 
+    let own_label = identity.label.clone();
     let bridge = Arc::new(Bridge {
         identity,
         registry: (!dry_run).then(|| RegistryClient::new(&config.registry_host, config.registry_port)),
-        catalog: Mutex::new(Catalog::new(
-            config.label_prefix.clone(),
-            config.stale_after,
-            config.forget_after,
-        )),
+        catalog: Mutex::new(
+            Catalog::new(config.label_prefix.clone(), config.stale_after, config.forget_after)
+                .with_mirror_protocols(&config.mirror_protocols)
+                .with_own_label(own_label),
+        ),
         snapshot,
         node_live: AtomicBool::new(false),
         catalog_published: std::sync::atomic::AtomicU64::new(0),

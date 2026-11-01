@@ -58,6 +58,9 @@ pub struct Config {
     pub stale_after: u64,
     pub forget_after: u64,
     pub heartbeat_seconds: u64,
+    /// Discovery protocols whose devices are ALREADY records in an NMOS
+    /// registry, and so are never registered again. See `config.ini`.
+    pub mirror_protocols: Vec<String>,
 }
 
 impl Default for Config {
@@ -86,6 +89,11 @@ impl Default for Config {
             // sets to 12. That is the ratio nmos-cpp's own node uses, and the
             // margin is what survives one missed beat.
             heartbeat_seconds: 2,
+            // The token PLUGIN.NMOS_CONTROL says every registry Device under
+            // (its `device_records::PROTOCOL`). A wire constant, not a device
+            // list: re-registering those Devices fed the registry back into
+            // itself — ROAD-3471, 11,722 of 11,844 Devices were echoes.
+            mirror_protocols: vec!["nmos_device".into()],
         }
     }
 }
@@ -145,6 +153,12 @@ impl Config {
         }
         if let Some(v) = get("heartbeat_seconds").and_then(|v| v.parse().ok()) {
             self.heartbeat_seconds = v;
+        }
+        // Present-but-empty is not "unset" here on purpose: `get` filters an
+        // empty value out, so the only way to drop the default is a value.
+        if let Some(v) = get("mirror_protocols") {
+            self.mirror_protocols =
+                v.split(',').map(str::trim).filter(|p| !p.is_empty()).map(str::to_string).collect();
         }
     }
 
@@ -268,6 +282,17 @@ mod tests {
         c.apply_environment();
         unsafe { env::remove_var("APK_NMOS_NODE_PORT") };
         assert_eq!(c.node_port, 4321);
+    }
+
+    #[test]
+    fn registry_records_are_mirrors_by_default_and_the_ini_can_name_more() {
+        // ROAD-3471: without this the bridge re-registered every Device the
+        // registry already held, one generation per NMOS_CONTROL poll.
+        assert_eq!(Config::default().mirror_protocols, ["nmos_device"]);
+        let ini = Ini::load_from_str("[nmos-bridge]\nmirror_protocols = nmos_device, other_registry\n").expect("ini");
+        let mut c = Config::default();
+        c.apply_ini(&ini);
+        assert_eq!(c.mirror_protocols, ["nmos_device", "other_registry"]);
     }
 
     #[test]
