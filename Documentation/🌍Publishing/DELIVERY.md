@@ -85,3 +85,6 @@ Smoke (`.apk.scripts/smoke.py`): see [SMOKE.md](../%F0%9F%A7%A9Manual%20and%20Ar
   2026-10-31: `docker compose config -q` (with and without `--profile conformance`, here and at the
   POD.protocols root); `APK_DEPS_TOKEN=… docker compose --profile conformance build nmos-facade` built
   `apkaudio-nmos-facade:local`.
+
+## Releases
+- **Released `2.0.0`, tag `v2.0.0`** (2026-11-01, ROAD-3452, the owner's V2) — on `sdk-v2.0` (contracts 2.0.0); every manifest says 2.0.0; GitHub release `v2.0.0`.

@@ -45,7 +45,7 @@ name = "apkaudio-nmos-bridge"
 # run" rather than on anything about the bridge. It has been ambiguous since
 # the second bin arrived; the third only made the error list one more name.
 default-run = "nmos-bridge"
-version = "0.2.0"
+version = "2.0.0"
 edition = "2024"
 
 # TWO BINARIES OVER ONE LIBRARY. `nmos-bridge` registers what is ON the bench;
