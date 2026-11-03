@@ -97,9 +97,8 @@ services:
       retries: 3
       start_period: 10s
 
-  # The AMWA NMOS Testing Tool (conformance profile)
+  # The AMWA NMOS Testing Tool (always online / default)
   nmos-testing:
-    profiles: ["conformance"]
     build:
       context: ../SRC
       dockerfile: ../Docker/Dockerfile
