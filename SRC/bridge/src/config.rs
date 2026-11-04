@@ -61,6 +61,9 @@ pub struct Config {
     /// Discovery protocols whose devices are ALREADY records in an NMOS
     /// registry, and so are never registered again. See `config.ini`.
     pub mirror_protocols: Vec<String>,
+    /// Where IS-05 routes are kept across restarts (`state_file`, or
+    /// `APK_NMOS_BRIDGE_STATE`). Unset = routes live in memory only, said at boot.
+    pub state_file: Option<PathBuf>,
 }
 
 impl Default for Config {
@@ -94,6 +97,7 @@ impl Default for Config {
             // list: re-registering those Devices fed the registry back into
             // itself — ROAD-3471, 11,722 of 11,844 Devices were echoes.
             mirror_protocols: vec!["nmos_device".into()],
+            state_file: None,
         }
     }
 }
@@ -156,6 +160,9 @@ impl Config {
         }
         // Present-but-empty is not "unset" here on purpose: `get` filters an
         // empty value out, so the only way to drop the default is a value.
+        if let Some(v) = get("state_file") {
+            self.state_file = Some(PathBuf::from(v));
+        }
         if let Some(v) = get("mirror_protocols") {
             self.mirror_protocols =
                 v.split(',').map(str::trim).filter(|p| !p.is_empty()).map(str::to_string).collect();
@@ -184,6 +191,9 @@ impl Config {
         }
         if let Some(v) = first_environment(&["APK_NMOS_NODE_PORT"]).and_then(|v| v.parse().ok()) {
             self.node_port = v;
+        }
+        if let Some(v) = first_environment(&["APK_NMOS_BRIDGE_STATE"]) {
+            self.state_file = Some(PathBuf::from(v));
         }
     }
 

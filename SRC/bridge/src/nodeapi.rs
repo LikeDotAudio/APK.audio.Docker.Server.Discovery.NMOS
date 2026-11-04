@@ -72,6 +72,8 @@ pub struct Snapshot {
     pub broker: Option<Broker>,
     /// IS-07: source id → `(event_type, last state message)`. See `events.rs`.
     pub events: BTreeMap<String, (String, Value)>,
+    /// Where the four IS-05 maps are saved after every change. `None` = memory only.
+    pub routes_file: Option<std::path::PathBuf>,
 }
 
 pub const CONNECTION_API_VERSION: &str = "v1.1";
@@ -132,8 +134,53 @@ impl Snapshot {
         }
     }
 
+    /// The four IS-05 maps as one document — what `routes_file` holds.
+    pub fn routes(&self) -> Value {
+        json!({
+            "staged_senders": self.staged_senders,
+            "active_senders": self.active_senders,
+            "staged_receivers": self.staged_receivers,
+            "active_receivers": self.active_receivers,
+        })
+    }
+
+    /// Put back what [`Snapshot::routes`] wrote. Unknown or malformed parts are
+    /// skipped, never half-applied as something else.
+    pub fn load_routes(&mut self, doc: &Value) -> usize {
+        let take = |key: &str| -> BTreeMap<String, Value> {
+            doc.get(key).and_then(Value::as_object).map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default()
+        };
+        self.staged_senders = take("staged_senders");
+        self.active_senders = take("active_senders");
+        self.staged_receivers = take("staged_receivers");
+        self.active_receivers = take("active_receivers");
+        self.active_senders.len() + self.active_receivers.len()
+    }
+
+    /// Save the routes, atomically (write beside, then rename), so a crash
+    /// mid-write leaves the previous file rather than half of one.
+    pub fn persist_routes(&self) {
+        let Some(path) = &self.routes_file else { return };
+        let tmp = path.with_extension("tmp");
+        let body = serde_json::to_vec_pretty(&self.routes()).unwrap_or_default();
+        if let Err(e) = std::fs::write(&tmp, body).and_then(|_| std::fs::rename(&tmp, path)) {
+            eprintln!("   ⚠️  [bridge] IS-05 routes not saved to {} — {e}", path.display());
+        }
+    }
+
     /// Drop IS-05 state for an endpoint that no longer exists.
     pub fn forget_connection(&mut self, kind: &str, id: &str) {
+        let had = self.staged_senders.contains_key(id)
+            || self.active_senders.contains_key(id)
+            || self.staged_receivers.contains_key(id)
+            || self.active_receivers.contains_key(id);
+        self.forget_connection_quietly(kind, id);
+        if had {
+            self.persist_routes();
+        }
+    }
+
+    fn forget_connection_quietly(&mut self, kind: &str, id: &str) {
         match kind {
             "sender" => {
                 self.staged_senders.remove(id);
@@ -436,8 +483,11 @@ pub fn route_patch(path: &str, patch: &Value, snapshot: &mut Snapshot) -> (u16, 
             snapshot.overlay_subscription(kind, &mut resource);
             resource["version"] = json!(version);
             snapshot.insert(kind, &resource);
+            // Saved on every successful stage, so a restart keeps it.
+            snapshot.persist_routes();
             return (200, out.response, Some((kind, id)));
         }
+        snapshot.persist_routes();
         return (200, out.response, None);
     }
     let (c, b) = not_found(path);
@@ -624,6 +674,32 @@ mod tests {
         s.forget_connection("receiver", "rcv-1");
         assert_eq!(route("/x-nmos/connection/v1.1/single/receivers/rcv-1/active", &s).1["sender_id"], json!(null));
         assert_eq!(route_patch("/x-nmos/connection/v1.1/single/receivers/nope/staged", &patch, &mut s).0, 404);
+    }
+
+    #[test]
+    fn routes_survive_a_restart_through_the_file() {
+        let dir = std::env::temp_dir().join(format!("nmos-routes-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("routes.json");
+        let mut s = snapshot();
+        s.routes_file = Some(file.clone());
+        s.insert("receiver", &json!({ "id": "rcv-1" }));
+        let patch = json!({ "sender_id": "snd-1", "master_enable": true, "activation": { "mode": "activate_immediate" } });
+        assert_eq!(route_patch("/x-nmos/connection/v1.1/single/receivers/rcv-1/staged", &patch, &mut s).0, 200);
+
+        // A new process: empty snapshot, file read back, resource rebuilt.
+        let mut fresh = snapshot();
+        let doc: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(fresh.load_routes(&doc), 1);
+        let mut rebuilt = json!({ "id": "rcv-1", "subscription": { "sender_id": null, "active": false } });
+        fresh.overlay_subscription("receiver", &mut rebuilt);
+        assert_eq!(rebuilt["subscription"], json!({ "sender_id": "snd-1", "active": true }));
+
+        // Forgetting saves too.
+        s.forget_connection("receiver", "rcv-1");
+        let doc: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(doc["active_receivers"], json!({}));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

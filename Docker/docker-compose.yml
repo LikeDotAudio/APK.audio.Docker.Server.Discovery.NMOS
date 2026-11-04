@@ -54,10 +54,16 @@ services:
       APK_NMOS_NODE_HOST: "NMOS-Dev"
       # LOGGER STORAGE: this container's folder on the bench-wide log volume.
       APKAUDIO_LOG_DIR: /logs/NMOS-Dev
+      # IS-05 ROUTES across restarts: the bridge saves /staged and /active here
+      # after every PATCH and re-attaches them as devices re-register.
+      APK_NMOS_BRIDGE_STATE: /var/lib/apk/nmos-bridge/routes.json
     volumes:
       - type: volume
         source: apk-audio-logs
         target: /logs
+      - type: volume
+        source: nmos-bridge-state
+        target: /var/lib/apk/nmos-bridge
     extra_hosts:
       - "host.docker.internal:host-gateway"
     networks:
@@ -173,6 +179,8 @@ volumes:
   apk-audio-logs:
     name: apk-audio-logs
     external: true
+  nmos-bridge-state:
+    name: nmos-bridge-state
 
 # THE POD'S ONE NETWORK, declared identically in every protocol stack and at the
 # pod root — `include:` merges top-level sections, and identical is what makes

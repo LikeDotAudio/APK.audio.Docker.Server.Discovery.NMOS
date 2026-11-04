@@ -407,10 +407,30 @@ fn main() {
         hostname,
     );
 
-    let snapshot: Shared = Arc::new(RwLock::new(Snapshot {
+    let mut initial = Snapshot {
         broker: Some(Broker { host: config.broker_host.clone(), port: config.broker_port }),
+        routes_file: if dry_run { None } else { config.state_file.clone() },
         ..Snapshot::default()
-    }));
+    };
+    // IS-05 routes from the last run. They attach to their endpoints as the
+    // retained replay re-registers them (`overlay_subscription`).
+    match initial.routes_file.clone() {
+        None => println!("   💭 [bridge] IS-05 routes are kept in memory only (no state_file)"),
+        Some(path) => match std::fs::read(&path) {
+            Ok(bytes) => match serde_json::from_slice(&bytes) {
+                Ok(doc) => {
+                    let n = initial.load_routes(&doc);
+                    println!("   💾 [bridge] {n} active IS-05 route(s) restored from {}", path.display());
+                }
+                Err(e) => eprintln!("   ⚠️  [bridge] {} is not a routes file — {e}; starting with none", path.display()),
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                println!("   💾 [bridge] no IS-05 routes saved yet at {}", path.display())
+            }
+            Err(e) => eprintln!("   ⚠️  [bridge] {} unreadable — {e}; starting with none", path.display()),
+        },
+    }
+    let snapshot: Shared = Arc::new(RwLock::new(initial));
     let (activations_tx, activations) = std::sync::mpsc::channel::<(&'static str, String)>();
 
     // The Node API first, and the registration after it. A node registered
