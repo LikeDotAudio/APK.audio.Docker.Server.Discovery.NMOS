@@ -19,15 +19,19 @@
 //!
 //! # What it must not do
 //!
-//! * **It must not route anything.** It publishes what the bus already carries;
-//!   the Devices it registers advertise no IS-05 control, and its own Node API
-//!   is read-only. See `nodeapi.rs`.
+//! * **It routes only by IS-05.** Every Device advertises the bridge's IS-05
+//!   Connection API (`urn:x-nmos:control:sr-ctrl/v1.1`); a controller PATCHes
+//!   `/staged`, an immediate activation sets `/active` and the IS-04
+//!   `subscription`, and the resource is re-registered. The API is published
+//!   on loopback only (`docker-compose.yml`). See `connection.rs`.
 //! * **It must not register itself.** `element.rs` reads two topic roots and
 //!   neither of them can name this process — an agent is not a device. The
 //!   exclusion is structural rather than a name filter, which is why there is no
 //!   list of names to keep in step.
-//! * **It must not write to the bus.** It is a reader. Nothing here publishes,
-//!   so nothing here can be mistaken on the wire for the thing it is describing.
+//! * **It writes one thing to the bus: IS-07 state.** Under
+//!   `APK.audio/System/Protocols/nmos-bridge/Events/<source_id>`, retained,
+//!   a tree nothing it reads can match — so it cannot hear itself, and nothing
+//!   it writes can be mistaken for the device it describes. See `events.rs`.
 //!
 //! # The three threads, and why the work is split that way
 //!
@@ -46,7 +50,9 @@
 use apkaudio_nmos_bridge::bus;
 use apkaudio_nmos_bridge::catalog::{Catalog, Change};
 use apkaudio_nmos_bridge::config::Config;
+use apkaudio_nmos_bridge::connection::Broker;
 use apkaudio_nmos_bridge::element::{self, Element};
+use apkaudio_nmos_bridge::events::{self, Effects, Events};
 use apkaudio_nmos_bridge::nmos::{self, ElementResources, NodeIdentity};
 use apkaudio_nmos_bridge::nodeapi::{self, Shared, Snapshot};
 use apkaudio_nmos_bridge::registry::{self, Heartbeat, RegistryClient};
@@ -85,6 +91,18 @@ struct Bridge {
     /// False when the registry has never had this node, or has forgotten it.
     /// The heartbeat thread reads this and re-registers everything.
     node_live: AtomicBool,
+    /// IS-07: every element's answered gets and tally. See `events.rs`.
+    events: Mutex<Events>,
+    /// The bus client, for IS-07 state messages only. `None` in `--dry-run`
+    /// and until connected: a dry run writes nothing anywhere.
+    bus: Mutex<Option<bus::Client>>,
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 impl Bridge {
@@ -139,7 +157,17 @@ impl Bridge {
     /// how to read. Unwinding it would replace a partial truth with a missing
     /// device, and the next successful registration completes it anyway.
     fn register_element(&self, element: &Element) {
-        let resources = nmos::resources_for(element, &self.identity.id, &nmos::version_now());
+        let mut resources = nmos::resources_for_node(element, &self.identity, &nmos::version_now());
+        // An IS-05 route outlives a rebuild: what the registry is told again
+        // must carry the subscription a controller activated, not revert it.
+        if let Ok(snapshot) = self.snapshot.read() {
+            if let Some(v) = resources.sender.as_mut() {
+                snapshot.overlay_subscription("sender", v);
+            }
+            if let Some(v) = resources.receiver.as_mut() {
+                snapshot.overlay_subscription("receiver", v);
+            }
+        }
         self.remember(element, &resources);
 
         let Some(registry) = &self.registry else { return };
@@ -161,10 +189,12 @@ impl Bridge {
 
     /// Withdraw one element's resources, children first.
     fn withdraw_element(&self, element: &Element) {
-        let resources = nmos::resources_for(element, &self.identity.id, &nmos::version_now());
+        let resources = nmos::resources_for_node(element, &self.identity, &nmos::version_now());
         if let Ok(mut snapshot) = self.snapshot.write() {
             for (kind, id) in resources.in_deletion_order() {
                 snapshot.remove(kind, &id);
+                // Unreachable is dead: a withdrawn endpoint keeps no route.
+                snapshot.forget_connection(kind, &id);
             }
         }
         let Some(registry) = &self.registry else { return };
@@ -196,8 +226,113 @@ impl Bridge {
 
     fn apply(&self, change: Change) {
         match change {
-            Change::Upsert(element) => self.register_element(&element),
-            Change::Remove(element) => self.withdraw_element(&element),
+            Change::Upsert(element) => {
+                self.register_element(&element);
+                // Presence may have moved, and the tally reads presence.
+                self.sweep_events(&element);
+            }
+            Change::Remove(element) => {
+                // Event senders are children of the Device: they go first.
+                self.forget_events(&element);
+                self.withdraw_element(&element);
+            }
+        }
+    }
+
+    /// IS-07: one `…/Reading/<command>` of a registered element.
+    fn on_reading(&self, topic: &str, payload: &[u8]) {
+        let Some((prefix, command)) = events::parse_reading(topic) else { return };
+        let element = match self.catalog.lock() {
+            Ok(catalog) => catalog.element_for_prefix(prefix).cloned(),
+            Err(_) => None,
+        };
+        // A reading of something not registered is not an event of anything.
+        let Some(element) = element else { return };
+        let fx = match self.events.lock() {
+            Ok(mut ev) => ev.reading(&element, command, payload, now_ms(), &nmos::version_now()),
+            Err(_) => return,
+        };
+        self.apply_effects(fx);
+    }
+
+    fn sweep_events(&self, element: &Element) {
+        let fx = match self.events.lock() {
+            Ok(mut ev) => ev.sweep(element, now_ms()),
+            Err(_) => return,
+        };
+        self.apply_effects(fx);
+    }
+
+    /// Serve, register and publish what `events.rs` asked for.
+    fn apply_effects(&self, fx: Effects) {
+        if fx.register.is_empty() && fx.states.is_empty() {
+            return;
+        }
+        if let Ok(mut snapshot) = self.snapshot.write() {
+            for (kind, resource) in &fx.register {
+                snapshot.insert(kind, resource);
+            }
+            for (ids, event_type, msg) in &fx.states {
+                snapshot.events.insert(ids.source.clone(), (event_type.to_string(), msg.clone()));
+            }
+        }
+        if let Some(registry) = &self.registry {
+            for (kind, resource) in &fx.register {
+                if let Err(e) = registry.register(kind, resource) {
+                    eprintln!("   ⚠️  [bridge] IS-07 {kind} {} not registered — {e}", resource["label"]);
+                    if matches!(e, registry::RegistryError::Transport(_)) {
+                        self.node_live.store(false, Ordering::SeqCst);
+                        break;
+                    }
+                }
+            }
+            for (_, resource) in fx.register.iter().filter(|(k, _)| *k == "source") {
+                println!("   📡 [bridge] IS-07 source {} ({})", resource["label"].as_str().unwrap_or("?"), resource["event_type"]);
+            }
+        }
+        for (ids, _, msg) in &fx.states {
+            self.publish_retained(&ids.topic(), msg.to_string().into_bytes());
+        }
+    }
+
+    /// Withdraw every IS-07 resource of an element and clear its retained states.
+    fn forget_events(&self, element: &Element) {
+        let ids = match self.events.lock() {
+            Ok(mut ev) => ev.forget(&element.key),
+            Err(_) => return,
+        };
+        if ids.is_empty() {
+            return;
+        }
+        if let Ok(mut snapshot) = self.snapshot.write() {
+            for i in &ids {
+                snapshot.remove("sender", &i.sender);
+                snapshot.forget_connection("sender", &i.sender);
+                snapshot.remove("flow", &i.flow);
+                snapshot.remove("source", &i.source);
+                snapshot.events.remove(&i.source);
+            }
+        }
+        if let Some(registry) = &self.registry {
+            for i in &ids {
+                for (kind, id) in [("sender", &i.sender), ("flow", &i.flow), ("source", &i.source)] {
+                    let _ = registry.delete(kind, id);
+                }
+            }
+        }
+        for i in &ids {
+            // An empty retained payload is how the broker forgets a topic.
+            self.publish_retained(&i.topic(), Vec::new());
+        }
+    }
+
+    fn publish_retained(&self, topic: &str, payload: Vec<u8>) {
+        let Ok(guard) = self.bus.lock() else { return };
+        let Some(client) = guard.as_ref() else { return };
+        // try_, never the blocking call: this runs ON the thread that drives
+        // the connection, and a full request queue would deadlock it.
+        if let Err(e) = client.try_publish(topic, bus::qos(element::Delivery::Acknowledged), true, payload) {
+            eprintln!("   ⚠️  [bridge] IS-07 state not published to {topic} — {e}");
         }
     }
 
@@ -213,6 +348,22 @@ impl Bridge {
         println!("   🔁 [bridge] re-registering {} element(s)", elements.len());
         for element in &elements {
             self.register_element(element);
+        }
+        // The IS-07 sources went with the node. Put them back, routes kept.
+        let Some(registry) = &self.registry else { return };
+        for element in &elements {
+            let resources = match self.events.lock() {
+                Ok(ev) => ev.all_resources(element, &nmos::version_now()),
+                Err(_) => return,
+            };
+            for (kind, mut resource) in resources {
+                if let Ok(snapshot) = self.snapshot.read() {
+                    snapshot.overlay_subscription(kind, &mut resource);
+                }
+                if let Err(e) = registry.register(kind, &resource) {
+                    eprintln!("   ⚠️  [bridge] IS-07 {kind} not re-registered — {e}");
+                }
+            }
         }
     }
 }
@@ -256,14 +407,18 @@ fn main() {
         hostname,
     );
 
-    let snapshot: Shared = Arc::new(RwLock::new(Snapshot::default()));
+    let snapshot: Shared = Arc::new(RwLock::new(Snapshot {
+        broker: Some(Broker { host: config.broker_host.clone(), port: config.broker_port }),
+        ..Snapshot::default()
+    }));
+    let (activations_tx, activations) = std::sync::mpsc::channel::<(&'static str, String)>();
 
     // The Node API first, and the registration after it. A node registered
     // before its API answers is an address that refuses connections for as long
     // as it takes to bind — a small window, and the one a controller polling
     // the registry lands in.
     if !dry_run {
-        match nodeapi::serve(&config.node_bind_host, config.node_port, Arc::clone(&snapshot)) {
+        match nodeapi::serve_with(&config.node_bind_host, config.node_port, Arc::clone(&snapshot), Some(activations_tx)) {
             Ok(bound) => {
                 // Bound, not requested. `port = 0` means "any", and advertising
                 // the number that was asked for would send controllers nowhere.
@@ -305,6 +460,8 @@ fn main() {
         snapshot,
         node_live: AtomicBool::new(false),
         catalog_published: std::sync::atomic::AtomicU64::new(0),
+        events: Mutex::new(Events::new(config.forget_after)),
+        bus: Mutex::new(None),
     });
 
     println!("\x1b[1mnmos-bridge\x1b[0m — the DataBus, as an NMOS node");
@@ -324,6 +481,9 @@ fn main() {
 
     // The bus.
     let (client, mut connection) = bus::connect(&config);
+    if !dry_run && let Ok(mut slot) = bridge.bus.lock() {
+        *slot = Some(client.clone());
+    }
 
     if dry_run {
         let deadline = Arc::clone(&bridge);
@@ -337,6 +497,27 @@ fn main() {
         let interval = config.heartbeat_seconds.max(1);
         let sweep_every = config.stale_after.max(5) / 3;
         std::thread::spawn(move || heartbeat_loop(beat, interval, sweep_every.max(1)));
+
+        // IS-05 activations → IS-04. The Node API already holds the new
+        // subscription; this tells the registry, off the HTTP thread.
+        let patched = Arc::clone(&bridge);
+        std::thread::spawn(move || {
+            for (kind, id) in activations {
+                let resource = match patched.snapshot.read() {
+                    Ok(s) => s.resource_of(kind, &id).cloned(),
+                    Err(_) => None,
+                };
+                let (Some(resource), Some(registry)) = (resource, patched.registry.as_ref()) else { continue };
+                match registry.register(kind, &resource) {
+                    Ok(_) => println!(
+                        "   🔀 [bridge] {kind} {} patched → {}",
+                        resource["label"].as_str().unwrap_or(&id),
+                        resource["subscription"]
+                    ),
+                    Err(e) => eprintln!("   ⚠️  [bridge] {kind} {id} activation not registered — {e}"),
+                }
+            }
+        });
     }
 
     for notification in connection.iter() {
@@ -366,6 +547,7 @@ fn main() {
                 for change in changes {
                     bridge.apply(change);
                 }
+                bridge.on_reading(&publish.topic, &publish.payload);
                 bridge.publish_catalog(false);
             }
             Ok(_) => {}
@@ -427,6 +609,14 @@ fn heartbeat_loop(bridge: Arc<Bridge>, interval: u64, sweep_every: u64) {
             for change in changes {
                 bridge.apply(change);
             }
+            // A get that stopped answering turns its device's tally false here.
+            let keys = bridge.events.lock().map(|ev| ev.keys()).unwrap_or_default();
+            for key in keys {
+                let element = bridge.catalog.lock().ok().and_then(|c| c.element(&key).cloned());
+                if let Some(element) = element {
+                    bridge.sweep_events(&element);
+                }
+            }
         }
         // Every heartbeat, so the last messages of a burst the rate limit
         // skipped reach /x-catalog within one interval.
@@ -451,7 +641,7 @@ fn print_dry_run(bridge: &Bridge) {
     );
     for element in &elements {
         println!("   {}", element.summary());
-        let resources = nmos::resources_for(element, &bridge.identity.id, "0:0");
+        let resources = nmos::resources_for_node(element, &bridge.identity, "0:0");
         let kinds: Vec<&str> = resources.in_registration_order().iter().map(|(k, _)| *k).collect();
         println!("      → {}", kinds.join(", "));
     }

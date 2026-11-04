@@ -164,6 +164,20 @@ impl Catalog {
     }
 
     /// Everything known right now, in a stable order.
+    /// One registered element by key.
+    pub fn element(&self, key: &str) -> Option<&Element> {
+        self.entries.get(key).map(|e| &e.element)
+    }
+
+    /// The registered element a hunter's `Device/…` prefix belongs to — the
+    /// wire's own `presence_topic` link, followed. `events.rs` uses it to file
+    /// a `Reading/…` under the Device that is already in the registry.
+    pub fn element_for_prefix(&self, prefix: &str) -> Option<&Element> {
+        let presence = self.discovered.presence_of(prefix)?;
+        let (protocol, device_id) = crate::discovered::split_presence(presence)?;
+        self.element(&format!("Discovery/{protocol}/{device_id}"))
+    }
+
     pub fn elements(&self) -> impl Iterator<Item = &Element> {
         self.entries.values().map(|e| &e.element)
     }

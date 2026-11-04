@@ -12,13 +12,13 @@
 //! records as the defect this whole design is arranged against. So the node is
 //! answerable, and the AMWA testing tool three containers away can grade it.
 //!
-//! # Read-only, deliberately
+//! # IS-04 read-only, IS-05 writable
 //!
-//! There is no IS-05 Connection API here and the registered Devices carry an
-//! empty `controls` list to say so. This bridge does not route anything: it
-//! publishes what the DataBus already carries. A write surface would be a media
-//! router with no authentication in front of it, which is exactly what
-//! `docker-compose.yml`'s header refuses to put on anything but loopback.
+//! The Node API is read-only. Beside it, `/x-nmos/connection/v1.1/` is the
+//! IS-05 Connection API every registered Device names in `controls`: PATCH
+//! `/staged`, immediate activation, MQTT transport parameters. The rules are in
+//! `connection.rs`. A write surface with no authentication is exactly why
+//! `docker-compose.yml` publishes this port on loopback only — keep it there.
 //!
 //! # No HTTP dependency
 //!
@@ -38,9 +38,11 @@
 
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, RwLock};
+
+use crate::connection::{self, Broker, Kind};
 
 /// Everything this node currently says about itself.
 ///
@@ -59,9 +61,92 @@ pub struct Snapshot {
     /// `Catalog::decisions()`, refreshed by `main.rs` (at most once a second
     /// on the message path, and on every sweep). `Null` until the first.
     pub catalog: Value,
+    /// IS-05 `/staged` and `/active`, keyed by sender/receiver id. Kept apart
+    /// from the IS-04 maps on purpose: `main.rs` rebuilds those on every
+    /// registration, and a route must survive that. See `connection.rs`.
+    pub staged_receivers: BTreeMap<String, Value>,
+    pub active_receivers: BTreeMap<String, Value>,
+    pub staged_senders: BTreeMap<String, Value>,
+    pub active_senders: BTreeMap<String, Value>,
+    /// The broker `auto` resolves to. `None` until `main.rs` sets it.
+    pub broker: Option<Broker>,
+    /// IS-07: source id → `(event_type, last state message)`. See `events.rs`.
+    pub events: BTreeMap<String, (String, Value)>,
 }
 
+pub const CONNECTION_API_VERSION: &str = "v1.1";
+
 impl Snapshot {
+    fn broker(&self) -> Broker {
+        self.broker.clone().unwrap_or(Broker { host: "127.0.0.1".into(), port: 1883 })
+    }
+
+    /// The IS-04 sender or receiver document by id.
+    pub fn resource_of(&self, kind: &str, id: &str) -> Option<&Value> {
+        match kind {
+            "sender" => self.senders.get(id),
+            "receiver" => self.receivers.get(id),
+            _ => None,
+        }
+    }
+
+    fn resource(&self, kind: Kind, id: &str) -> Option<&Value> {
+        if kind == "sender" { self.senders.get(id) } else { self.receivers.get(id) }
+    }
+
+    /// A sender's default topic is the bus topic it already carries.
+    fn default_topic(&self, kind: Kind, id: &str) -> Option<String> {
+        if kind != "sender" {
+            return None;
+        }
+        let tag = self.senders.get(id)?.get("tags")?.get("apk.audio/bus-topic")?.get(0)?;
+        tag.as_str().map(str::to_string)
+    }
+
+    pub fn staged(&self, kind: Kind, id: &str) -> Value {
+        let map = if kind == "sender" { &self.staged_senders } else { &self.staged_receivers };
+        map.get(id).cloned().unwrap_or_else(|| {
+            connection::default_staged(kind, id, self.default_topic(kind, id).as_deref())
+        })
+    }
+
+    pub fn active(&self, kind: Kind, id: &str) -> Value {
+        let map = if kind == "sender" { &self.active_senders } else { &self.active_receivers };
+        map.get(id).cloned().unwrap_or_else(|| {
+            connection::default_active(kind, id, self.default_topic(kind, id).as_deref(), &self.broker())
+        })
+    }
+
+    /// Write the active route into an IS-04 sender/receiver document, so a
+    /// re-registration carries the route instead of reverting it.
+    pub fn overlay_subscription(&self, kind: &str, resource: &mut Value) {
+        let kind: Kind = match kind {
+            "sender" => "sender",
+            "receiver" => "receiver",
+            _ => return,
+        };
+        let id = resource["id"].as_str().unwrap_or_default().to_string();
+        let map = if kind == "sender" { &self.active_senders } else { &self.active_receivers };
+        if let Some(active) = map.get(&id) {
+            resource["subscription"] = connection::subscription(kind, active);
+        }
+    }
+
+    /// Drop IS-05 state for an endpoint that no longer exists.
+    pub fn forget_connection(&mut self, kind: &str, id: &str) {
+        match kind {
+            "sender" => {
+                self.staged_senders.remove(id);
+                self.active_senders.remove(id);
+            }
+            "receiver" => {
+                self.staged_receivers.remove(id);
+                self.active_receivers.remove(id);
+            }
+            _ => {}
+        }
+    }
+
     fn collection(&self, name: &str) -> Option<&BTreeMap<String, Value>> {
         match name {
             "devices" => Some(&self.devices),
@@ -137,9 +222,90 @@ pub fn route(path: &str, snapshot: &Snapshot) -> (u16, Value) {
     // answer even though none of them carries data.
     match trimmed {
         "" => return (200, json!(["x-nmos/"])),
-        "/x-nmos" => return (200, json!(["node/"])),
+        "/x-nmos" => return (200, json!(["node/", "connection/", "events/"])),
+        "/x-nmos/events" => return (200, json!([format!("{}/", crate::events::EVENTS_API_VERSION)])),
         "/x-nmos/node" => return (200, json!([format!("{}/", crate::nmos::API_VERSION)])),
+        "/x-nmos/connection" => return (200, json!([format!("{}/", CONNECTION_API_VERSION)])),
         _ => {}
+    }
+
+    // IS-07 Event & Tally API v1.0 — sources, their type, their last state.
+    let events_base = format!("/x-nmos/events/{}", crate::events::EVENTS_API_VERSION);
+    if let Some(rest) = trimmed.strip_prefix(&events_base) {
+        let rest = rest.trim_start_matches('/');
+        if rest.is_empty() {
+            return (200, json!(["sources/"]));
+        }
+        if rest == "sources" {
+            let listing: Vec<Value> = snapshot.events.keys().map(|id| json!(format!("{id}/"))).collect();
+            return (200, Value::Array(listing));
+        }
+        if let Some(item) = rest.strip_prefix("sources/") {
+            let (id, leaf) = match item.split_once('/') {
+                Some((id, leaf)) => (id, Some(leaf)),
+                None => (item, None),
+            };
+            let Some((event_type, state)) = snapshot.events.get(id) else { return not_found(path) };
+            return match leaf {
+                None => (200, json!(["state/", "type/"])),
+                Some("type") => (200, json!({ "type": event_type })),
+                Some("state") => (200, state.clone()),
+                _ => not_found(path),
+            };
+        }
+        return not_found(path);
+    }
+
+    // IS-05 Connection Management API v1.1
+    let conn_base = format!("/x-nmos/connection/{CONNECTION_API_VERSION}");
+    if let Some(rest) = trimmed.strip_prefix(&conn_base) {
+        let rest = rest.trim_start_matches('/');
+        if rest.is_empty() {
+            return (200, json!(["single/"]));
+        }
+        if rest == "single" {
+            return (200, json!(["senders/", "receivers/"]));
+        }
+        if rest == "single/receivers" {
+            let listing: Vec<Value> = snapshot.receivers.keys().map(|id| json!(format!("{id}/"))).collect();
+            return (200, Value::Array(listing));
+        }
+        if rest == "single/senders" {
+            let listing: Vec<Value> = snapshot.senders.keys().map(|id| json!(format!("{id}/"))).collect();
+            return (200, Value::Array(listing));
+        }
+        for (prefix, kind) in [("single/receivers/", "receiver"), ("single/senders/", "sender")] {
+            let Some(item) = rest.strip_prefix(prefix) else { continue };
+            let (id, leaf) = match item.split_once('/') {
+                Some((id, leaf)) => (id, Some(leaf)),
+                None => (item, None),
+            };
+            if snapshot.resource(kind, id).is_none() {
+                return not_found(path);
+            }
+            return match leaf {
+                None => {
+                    let mut children = vec![json!("constraints/"), json!("staged/"), json!("active/")];
+                    if kind == "sender" {
+                        children.push(json!("transportfile/"));
+                        children.push(json!("transporttype/"));
+                    } else {
+                        children.push(json!("transporttype/"));
+                    }
+                    (200, Value::Array(children))
+                }
+                Some("constraints") => (200, connection::constraints(kind)),
+                Some("staged") => (200, snapshot.staged(kind, id)),
+                Some("active") => (200, snapshot.active(kind, id)),
+                Some("transporttype") => (200, json!(crate::nmos::TRANSPORT)),
+                // An MQTT sender has no transport file; IS-05 says 404 for that.
+                Some("transportfile") if kind == "sender" => {
+                    (404, json!({ "code": 404, "error": "MQTT senders have no transport file", "debug": path }))
+                }
+                _ => not_found(path),
+            };
+        }
+        return not_found(path);
     }
 
     let Some(rest) = trimmed.strip_prefix(&base) else {
@@ -192,6 +358,14 @@ fn not_found(path: &str) -> (u16, Value) {
 /// which is not always the one asked for — port 0 means "any", and a caller
 /// that assumed otherwise would advertise the wrong `href`.
 pub fn serve(host: &str, port: u16, shared: Shared) -> std::io::Result<u16> {
+    serve_with(host, port, shared, None)
+}
+
+/// Every IS-05 activation, as `(kind, id)`, for the thread that re-registers.
+pub type Activations = std::sync::mpsc::Sender<(Kind, String)>;
+
+/// [`serve`], telling `notify` about every activation.
+pub fn serve_with(host: &str, port: u16, shared: Shared, notify: Option<Activations>) -> std::io::Result<u16> {
     let listener = TcpListener::bind((host, port))?;
     let bound = listener.local_addr()?.port();
     std::thread::spawn(move || {
@@ -199,11 +373,12 @@ pub fn serve(host: &str, port: u16, shared: Shared) -> std::io::Result<u16> {
             match stream {
                 Ok(stream) => {
                     let shared = Arc::clone(&shared);
+                    let notify = notify.clone();
                     // A thread per connection. A node polled by a handful of
                     // controllers does not need a pool, and a single-threaded
                     // accept loop would let one slow reader stall the API.
                     std::thread::spawn(move || {
-                        let _ = handle(stream, &shared);
+                        let _ = handle(stream, &shared, notify.as_ref());
                     });
                 }
                 Err(e) => eprintln!("   ⚠️  [node-api] accept failed: {e}"),
@@ -213,7 +388,63 @@ pub fn serve(host: &str, port: u16, shared: Shared) -> std::io::Result<u16> {
     Ok(bound)
 }
 
-fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
+/// Route a PATCH request to IS-05 Connection API endpoints.
+///
+/// Returns the endpoint that was activated, if any, so the caller can
+/// re-register its IS-04 resource with the new `subscription`.
+pub fn route_patch(path: &str, patch: &Value, snapshot: &mut Snapshot) -> (u16, Value, Option<(Kind, String)>) {
+    let trimmed = path.trim_end_matches('/');
+    let conn_base = format!("/x-nmos/connection/{CONNECTION_API_VERSION}");
+    let Some(rest) = trimmed.strip_prefix(&conn_base) else {
+        return (405, json!({ "code": 405, "error": "PATCH only supported on IS-05 Connection API endpoints" }), None);
+    };
+    let rest = rest.trim_start_matches('/');
+    for (prefix, kind) in [("single/receivers/", "receiver"), ("single/senders/", "sender")] {
+        let Some(item) = rest.strip_prefix(prefix) else { continue };
+        let Some((id, leaf)) = item.split_once('/') else {
+            return (405, json!({ "code": 405, "error": "can only PATCH /staged" }), None);
+        };
+        if snapshot.resource(kind, id).is_none() {
+            let (c, b) = not_found(path);
+            return (c, b, None);
+        }
+        if leaf != "staged" {
+            return (405, json!({ "code": 405, "error": "can only PATCH /staged" }), None);
+        }
+        let current = snapshot.staged(kind, id);
+        let out = match connection::stage(kind, &current, patch, &snapshot.broker(), &crate::nmos::version_now()) {
+            Ok(out) => out,
+            Err((c, b)) => return (c, b, None),
+        };
+        let id = id.to_string();
+        let activated = out.active.is_some();
+        if kind == "sender" {
+            snapshot.staged_senders.insert(id.clone(), out.staged);
+            if let Some(a) = out.active {
+                snapshot.active_senders.insert(id.clone(), a);
+            }
+        } else {
+            snapshot.staged_receivers.insert(id.clone(), out.staged);
+            if let Some(a) = out.active {
+                snapshot.active_receivers.insert(id.clone(), a);
+            }
+        }
+        if activated {
+            // The IS-04 document changes too — new subscription, new version.
+            let version = crate::nmos::version_now();
+            let mut resource = snapshot.resource(kind, &id).cloned().unwrap_or(Value::Null);
+            snapshot.overlay_subscription(kind, &mut resource);
+            resource["version"] = json!(version);
+            snapshot.insert(kind, &resource);
+            return (200, out.response, Some((kind, id)));
+        }
+        return (200, out.response, None);
+    }
+    let (c, b) = not_found(path);
+    (c, b, None)
+}
+
+fn handle(mut stream: TcpStream, shared: &Shared, notify: Option<&Activations>) -> std::io::Result<()> {
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut request_line = String::new();
     reader.read_line(&mut request_line)?;
@@ -223,6 +454,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
     // Exactly one of them is read on the way past: `Accept` chooses between the
     // document and the page — see `browse.rs` for why the page exists.
     let mut accept = String::new();
+    let mut content_length: usize = 0;
     let mut line = String::new();
     loop {
         line.clear();
@@ -232,6 +464,8 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
         if let Some((name, value)) = line.split_once(':') {
             if name.trim().eq_ignore_ascii_case("accept") {
                 accept = value.trim().to_string();
+            } else if name.trim().eq_ignore_ascii_case("content-length") {
+                content_length = value.trim().parse::<usize>().unwrap_or(0);
             }
         }
     }
@@ -244,17 +478,38 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
     // would be a worse answer than serving the collection.
     let path = target.split('?').next().unwrap_or("/");
 
-    let (status, body) = if method == "GET" {
-        match shared.read() {
+    let (status, body) = match method {
+        "GET" => match shared.read() {
             Ok(snapshot) => route(path, &snapshot),
             // A poisoned lock means a writer panicked. 503 is the truth —
             // the node is there and cannot currently answer — and it is a very
             // different fact from a 404.
             Err(_) => (503, json!({ "code": 503, "error": "snapshot unavailable" })),
-        }
-    } else {
-        // Read-only, and it says so rather than pretending the path is missing.
-        (405, json!({ "code": 405, "error": "this Node API is read-only" }))
+        },
+        "PATCH" => {
+            let mut body_bytes = vec![0u8; content_length];
+            if content_length > 0 {
+                if let Err(e) = reader.read_exact(&mut body_bytes) {
+                    return Err(e);
+                }
+            }
+            match serde_json::from_slice::<Value>(&body_bytes) {
+                Err(e) => (400, json!({ "code": 400, "error": format!("the body is not JSON — {e}"), "debug": null })),
+                Ok(patch_json) => match shared.write() {
+                    Ok(mut snapshot) => {
+                        let (code, body, activated) = route_patch(path, &patch_json, &mut snapshot);
+                        drop(snapshot);
+                        if let (Some(endpoint), Some(tx)) = (activated, notify) {
+                            let _ = tx.send(endpoint);
+                        }
+                        (code, body)
+                    }
+                    Err(_) => (503, json!({ "code": 503, "error": "snapshot unavailable" })),
+                },
+            }
+        },
+        "OPTIONS" => (200, json!({})),
+        _ => (405, json!({ "code": 405, "error": "Method Not Allowed" })),
     };
 
     // One document, two representations, and the JSON is what an unopinionated
@@ -273,6 +528,8 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
          Content-Type: {content_type}\r\n\
          Content-Length: {}\r\n\
          Access-Control-Allow-Origin: *\r\n\
+         Access-Control-Allow-Methods: GET, PATCH, OPTIONS\r\n\
+         Access-Control-Allow-Headers: Content-Type, Accept\r\n\
          Vary: Accept\r\n\
          Connection: close\r\n\r\n",
         reason(status),
@@ -305,16 +562,82 @@ mod tests {
 
     #[test]
     fn the_discovery_ladder_answers_every_rung() {
-        // A controller handed only `href` walks down these four. A missing
+        // A controller handed only `href` walks down these rungs. A missing
         // rung is a node that cannot be found from its own address.
         let s = snapshot();
         assert_eq!(route("/", &s).1, json!(["x-nmos/"]));
-        assert_eq!(route("/x-nmos/", &s).1, json!(["node/"]));
+        assert_eq!(route("/x-nmos/", &s).1, json!(["node/", "connection/", "events/"]));
         assert_eq!(route("/x-nmos/node/", &s).1, json!(["v1.3/"]));
+        assert_eq!(route("/x-nmos/connection/", &s).1, json!(["v1.1/"]));
         let (status, body) = route("/x-nmos/node/v1.3/", &s);
         assert_eq!(status, 200);
         assert_eq!(body[0], json!("self/"));
         assert_eq!(body.as_array().expect("a list").len(), 6);
+    }
+
+    #[test]
+    fn is05_receiver_constraints_and_routing() {
+        let mut s = snapshot();
+        s.insert("receiver", &json!({ "id": "rcv-1", "label": "APK:audio:HAL_Fader in" }));
+
+        // constraints
+        let (status, constraints) = route("/x-nmos/connection/v1.1/single/receivers/rcv-1/constraints", &s);
+        assert_eq!(status, 200);
+        assert!(constraints.as_array().is_some());
+
+        // initial staged and active
+        let (status, staged) = route("/x-nmos/connection/v1.1/single/receivers/rcv-1/staged", &s);
+        assert_eq!(status, 200);
+        assert_eq!(staged["master_enable"], json!(false));
+
+        // patch staged with activation
+        let patch = json!({
+            "sender_id": "snd-1",
+            "master_enable": true,
+            "activation": { "mode": "activate_immediate" }
+        });
+        let (patch_status, patch_res, activated) = route_patch("/x-nmos/connection/v1.1/single/receivers/rcv-1/staged", &patch, &mut s);
+        assert_eq!(patch_status, 200);
+        assert_eq!(activated, Some(("receiver", "rcv-1".to_string())));
+        assert_eq!(patch_res["sender_id"], json!("snd-1"));
+        assert_eq!(patch_res["master_enable"], json!(true));
+
+        // active reflects the patched route
+        let (active_status, active) = route("/x-nmos/connection/v1.1/single/receivers/rcv-1/active", &s);
+        assert_eq!(active_status, 200);
+        assert_eq!(active["sender_id"], json!("snd-1"));
+        assert_eq!(active["master_enable"], json!(true));
+
+        // and so does the IS-04 receiver a controller reads from the registry
+        let (_, receiver) = route("/x-nmos/node/v1.3/receivers/rcv-1", &s);
+        assert_eq!(receiver["subscription"], json!({ "sender_id": "snd-1", "active": true }));
+
+        // a rebuilt resource (what main.rs registers again) keeps the route
+        let mut rebuilt = json!({ "id": "rcv-1", "subscription": { "sender_id": null, "active": false } });
+        s.overlay_subscription("receiver", &mut rebuilt);
+        assert_eq!(rebuilt["subscription"]["sender_id"], json!("snd-1"));
+
+        // staged-only patches do not activate; withdrawn endpoints forget
+        let (_, _, again) = route_patch("/x-nmos/connection/v1.1/single/receivers/rcv-1/staged", &json!({ "master_enable": false }), &mut s);
+        assert!(again.is_none());
+        assert_eq!(route("/x-nmos/connection/v1.1/single/receivers/rcv-1/active", &s).1["master_enable"], json!(true));
+        s.forget_connection("receiver", "rcv-1");
+        assert_eq!(route("/x-nmos/connection/v1.1/single/receivers/rcv-1/active", &s).1["sender_id"], json!(null));
+        assert_eq!(route_patch("/x-nmos/connection/v1.1/single/receivers/nope/staged", &patch, &mut s).0, 404);
+    }
+
+    #[test]
+    fn is07_sources_answer_type_and_state() {
+        let mut s = snapshot();
+        assert_eq!(route("/x-nmos/events/v1.0/sources/", &s).1, json!([]));
+        let state = json!({ "identity": { "source_id": "src-9" }, "event_type": "boolean", "payload": { "value": true } });
+        s.events.insert("src-9".into(), ("boolean".into(), state.clone()));
+        assert_eq!(route("/x-nmos/events/", &s).1, json!(["v1.0/"]));
+        assert_eq!(route("/x-nmos/events/v1.0/", &s).1, json!(["sources/"]));
+        assert_eq!(route("/x-nmos/events/v1.0/sources/", &s).1, json!(["src-9/"]));
+        assert_eq!(route("/x-nmos/events/v1.0/sources/src-9/type", &s).1, json!({ "type": "boolean" }));
+        assert_eq!(route("/x-nmos/events/v1.0/sources/src-9/state", &s).1, state);
+        assert_eq!(route("/x-nmos/events/v1.0/sources/nope/state", &s).0, 404);
     }
 
     #[test]

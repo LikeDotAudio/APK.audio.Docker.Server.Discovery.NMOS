@@ -273,11 +273,44 @@ impl ElementResources {
 
 /// Build every IS-04 resource for one element.
 pub fn resources_for(element: &Element, node_id: &str, version: &str) -> ElementResources {
+    resources_for_with_control(element, node_id, version, None)
+}
+
+/// Build every IS-04 resource for one element, advertising the node's IS-05 Connection API.
+pub fn resources_for_node(element: &Element, identity: &NodeIdentity, version: &str) -> ElementResources {
+    let base = format!("http://{}:{}/x-nmos", identity.host, identity.port);
+    let mut resources = resources_for_with_control(element, &identity.id, version, Some(&format!("{base}/connection/v1.1/")));
+    // IS-07: the Events API that serves this device's get sources and tally
+    // (`events.rs`). Advertised on every Device; one that has answered no get
+    // simply has no sources there yet.
+    if let Some(controls) = resources.device["controls"].as_array_mut() {
+        controls.push(json!({
+            "type": format!("urn:x-nmos:control:events/{}", crate::events::EVENTS_API_VERSION),
+            "href": format!("{base}/events/{}/", crate::events::EVENTS_API_VERSION),
+        }));
+    }
+    resources
+}
+
+/// Build every IS-04 resource for one element, with optional IS-05 Connection API control href.
+pub fn resources_for_with_control(
+    element: &Element,
+    node_id: &str,
+    version: &str,
+    connection_href: Option<&str>,
+) -> ElementResources {
     let key = &element.key;
     let tags = tags(element);
     let description = describe(element);
 
     let device_id = resource_id("device", key);
+    let controls = match connection_href {
+        Some(href) => vec![json!({
+            "type": "urn:x-nmos:control:sr-ctrl/v1.1",
+            "href": href,
+        })],
+        None => vec![],
+    };
     let device = json!({
         "id": device_id,
         "version": version,
@@ -293,10 +326,7 @@ pub fn resources_for(element: &Element, node_id: &str, version: &str) -> Element
         // themselves. Nothing reads these two arrays that cannot read that.
         "senders": [],
         "receivers": [],
-        // No IS-05 Connection API is offered, because this bridge does not
-        // route anything — it publishes what the bus already carries. An empty
-        // list says that; a fabricated control href would 404 on first use.
-        "controls": [],
+        "controls": controls,
     });
 
     // Every element gets both endpoints — see the module header. What varies is

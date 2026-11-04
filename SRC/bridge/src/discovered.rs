@@ -348,6 +348,11 @@ impl Discovered {
 
     /// The device at a presence topic, as both documents currently say.
     /// `None` for a topic that is not a presence topic at all.
+    /// The presence topic a `System/Protocols/…/Device/…` prefix links to.
+    pub fn presence_of(&self, prefix: &str) -> Option<&str> {
+        self.links.get(prefix).map(String::as_str)
+    }
+
     pub fn sighting(&self, presence_topic: &str) -> Option<Sighting> {
         let (protocol, device_id) = split_presence(presence_topic)?;
         // In prefix order, as the link scan this replaced returned them.
@@ -372,7 +377,7 @@ impl Discovered {
 
 /// `APK.audio/Discovery/{protocol}/{deviceId}` → its two names. Exactly two
 /// segments, and neither empty.
-fn split_presence(topic: &str) -> Option<(&str, &str)> {
+pub(crate) fn split_presence(topic: &str) -> Option<(&str, &str)> {
     let rest = topic.strip_prefix(DISCOVERY_ROOT.as_str())?;
     let (protocol, device_id) = rest.split_once('/')?;
     if protocol.is_empty() || device_id.is_empty() || device_id.contains('/') {
