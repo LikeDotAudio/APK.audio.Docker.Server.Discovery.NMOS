@@ -25,8 +25,9 @@
 //! (`+1.204E+01`, SCPI NR1/NR2/NR3) → `number`. Anything else → `string`. A
 //! SCPI BOOL answers `0`/`1` and so reads as `number` — the value is right,
 //! the type is the honest one the wire supports. Once a get has a type it
-//! keeps it (IS-07 forbids a source changing type); a later value that does
-//! not fit is sent as a `string` state on a NEW source, never coerced.
+//! keeps it (IS-07 forbids a source changing type); a later value of another
+//! type goes to a NEW sibling source named for that type, never coerced. KOMAND
+//! publishes a declared SCPI `BOOL` as a JSON boolean, so those are `boolean`.
 //!
 //! # The tally: the status of all the gets
 //!
@@ -236,8 +237,10 @@ impl Events {
         let gets = self.gets.entry(element.key.clone()).or_default();
         let fresh_type = event_type_of(&value);
         // A source never changes type; a misfit goes to a sibling source.
+        // A source never changes type: an answer of another type goes to a
+        // sibling source named for it (`Read_Next.string`, `Get_Beeper_State.boolean`).
         let command = match gets.get(command) {
-            Some(g) if g.event_type != fresh_type && fresh_type == "string" => format!("{command}.string"),
+            Some(g) if g.event_type != fresh_type => format!("{command}.{fresh_type}"),
             _ => command.to_string(),
         };
         let first_tally = gets.is_empty();
@@ -415,6 +418,17 @@ mod tests {
         ev.reading(&el, "Read_Next", br#"{"value":"+1.0E+00"}"#, T0, "1:0");
         let fx = ev.reading(&el, "Read_Next", br#"{"value":"OVLD"}"#, T0, "1:1");
         assert_eq!(fx.register[0].1["label"], format!("{} Read_Next.string", el.label));
+    }
+
+    #[test]
+    fn a_json_boolean_reading_is_a_boolean_source_even_after_a_number() {
+        let mut ev = Events::new(300);
+        let el = dmm(Evidence::Live);
+        ev.reading(&el, "Get_Beeper_State", br#"{"value":"1"}"#, T0, "1:0");
+        let fx = ev.reading(&el, "Get_Beeper_State", br#"{"value":true}"#, T0, "1:1");
+        assert_eq!(fx.register[0].1["label"], format!("{} Get_Beeper_State.boolean", el.label));
+        assert_eq!(fx.register[0].1["event_type"], "boolean");
+        assert_eq!(fx.states[0].2["payload"]["value"], true);
     }
 
     #[test]
