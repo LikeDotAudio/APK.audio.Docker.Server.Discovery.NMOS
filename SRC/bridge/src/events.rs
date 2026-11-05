@@ -79,6 +79,26 @@ pub fn event_type_of(value: &Value) -> &'static str {
     }
 }
 
+/// SCPI's own ±infinity (IEEE 488.2 / SCPI-99: 9.9E37). IS-07 makes `min`
+/// and `max` mandatory on a `number` type; an instrument that has not said
+/// its range is unbounded, and this is how its own wire spells unbounded.
+pub const SCPI_INFINITY: f64 = 9.9e37;
+
+/// The IS-07 `/type` document. `unit` is the reading envelope's own (KOMAND
+/// copies it from the command table), never guessed.
+pub fn type_doc(event_type: &str, unit: Option<&str>) -> Value {
+    match event_type {
+        "number" => {
+            let mut t = json!({ "type": "number", "min": { "value": -SCPI_INFINITY }, "max": { "value": SCPI_INFINITY } });
+            if let Some(u) = unit.filter(|u| !u.is_empty()) {
+                t["unit"] = json!(u);
+            }
+            t
+        }
+        other => json!({ "type": other }),
+    }
+}
+
 /// The IS-07 `payload` for a value of a known type.
 fn payload_for(event_type: &str, value: &Value) -> Value {
     match event_type {
@@ -101,6 +121,7 @@ fn tai_ish(ms: i64) -> String {
 pub struct Get {
     pub command: String,
     pub event_type: &'static str,
+    pub unit: Option<String>,
     pub value: Value,
     /// When the instrument answered (the reading's own `ts`), unix ms.
     pub answered_ms: i64,
@@ -181,6 +202,8 @@ pub struct Effects {
     pub register: Vec<(&'static str, Value)>,
     /// `(ids, event_type, state message)` to serve and publish.
     pub states: Vec<(Ids, &'static str, Value)>,
+    /// `(source id, /type document)` for every state above.
+    pub types: Vec<(String, Value)>,
 }
 
 /// Every element's answered gets and its last tally.
@@ -220,7 +243,8 @@ impl Events {
         let first_tally = gets.is_empty();
         let is_new = !gets.contains_key(&command);
         let event_type = gets.get(&command).map(|g| g.event_type).unwrap_or(fresh_type);
-        gets.insert(command.clone(), Get { command: command.clone(), event_type, value: value.clone(), answered_ms });
+        let unit = doc.get("unit").and_then(Value::as_str).map(str::to_string);
+        gets.insert(command.clone(), Get { command: command.clone(), event_type, unit: unit.clone(), value: value.clone(), answered_ms });
 
         if first_tally {
             fx.register.extend(resources(element, TALLY, "boolean", version));
@@ -230,6 +254,7 @@ impl Events {
         }
         let ids = Ids::for_key(&element.key, &command);
         let msg = state_message(&ids, event_type, &value, answered_ms, now_ms);
+        fx.types.push((ids.source.clone(), type_doc(event_type, unit.as_deref())));
         fx.states.push((ids, event_type, msg));
         self.retally(element, now_ms, first_tally, &mut fx);
         fx
@@ -253,6 +278,7 @@ impl Events {
         self.tally.insert(element.key.clone(), tally);
         let ids = Ids::for_key(&element.key, TALLY);
         let msg = state_message(&ids, "boolean", &json!(tally), now_ms, now_ms);
+        fx.types.push((ids.source.clone(), type_doc("boolean", None)));
         fx.states.push((ids, "boolean", msg));
     }
 
@@ -349,6 +375,9 @@ mod tests {
         let tally = fx.states.iter().find(|(_, t, _)| *t == "boolean").expect("a tally state");
         assert_eq!(tally.2["payload"]["value"], true);
         assert_eq!(fx.states[0].2["payload"]["value"], 12.0);
+        let t = &fx.types.iter().find(|(id, _)| *id == fx.states[0].0.source).unwrap().1;
+        assert_eq!(t["min"]["value"], -SCPI_INFINITY);
+        assert!(t.get("unit").is_none(), "no unit in the envelope, none invented");
 
         // Six minutes of silence: stale, and the tally says so once.
         let fx = ev.sweep(&live, T0 + 360_000);
@@ -360,6 +389,16 @@ mod tests {
         let mut ev = Events::new(300);
         let fx = ev.reading(&dmm(Evidence::Declared), "Get_Func", br#"{"value":"VOLT"}"#, T0, "1:0");
         assert_eq!(fx.states.last().unwrap().2["payload"]["value"], false);
+    }
+
+    #[test]
+    fn a_reading_with_a_unit_types_its_source_with_it() {
+        let mut ev = Events::new(300);
+        let fx = ev.reading(&dmm(Evidence::Live), "Get_Period_Aperture", br#"{"value":"+1.0E-01","unit":"s"}"#, T0, "1:0");
+        let t = &fx.types.iter().find(|(id, _)| *id == fx.states[0].0.source).unwrap().1;
+        assert_eq!(t["type"], "number");
+        assert_eq!(t["unit"], "s");
+        assert_eq!(t["max"]["value"], SCPI_INFINITY);
     }
 
     #[test]

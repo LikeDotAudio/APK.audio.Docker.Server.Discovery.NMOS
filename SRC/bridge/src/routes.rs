@@ -36,7 +36,7 @@
 //! * A route whose source is its own target, or is another route's target, is
 //!   refused: forwarding must not be able to chase its own tail.
 //!
-//! Every route, forwarding or not, is published retained at
+//! Every enabled route, forwarding or not, is published retained at
 //! `APK.audio/System/Protocols/nmos-bridge/Routes/<receiver_id>`, so a plugin
 //! that would rather follow its own route can.
 
@@ -99,7 +99,10 @@ pub fn plan(
             let resource = receivers.get(id)?;
             let label = resource["label"].as_str().unwrap_or(id).to_string();
             let sender_id = active["sender_id"].as_str().map(str::to_string);
-            let enabled = active["master_enable"].as_bool().unwrap_or(false);
+            // Disabled is not routed: no route, and no document on the bus.
+            if !active["master_enable"].as_bool().unwrap_or(false) {
+                return None;
+            }
             let source = active["transport_params"][0]["broker_topic"]
                 .as_str()
                 .filter(|t| !t.is_empty())
@@ -110,9 +113,7 @@ pub fn plan(
                 });
             let key = resource["tags"]["apk.audio/element-key"][0].as_str().unwrap_or_default();
             let targets = inputs(key);
-            let idle = if !enabled {
-                Some("master_enable is false".to_string())
-            } else if sender_id.is_none() {
+            let idle = if sender_id.is_none() {
                 Some("no sender_id".to_string())
             } else if source.is_none() {
                 Some("no broker_topic, and the sender is not one whose topic this bridge knows".to_string())
@@ -201,10 +202,9 @@ mod tests {
     }
 
     #[test]
-    fn a_disabled_route_is_recorded_and_idle() {
-        let r = &world(Value::Null, false)[0];
-        assert_eq!(r.idle.as_deref(), Some("master_enable is false"));
-        assert_eq!(r.document()["forwarding"], false);
+    fn a_disabled_receiver_is_not_a_route() {
+        assert!(world(Value::Null, false).is_empty());
+        assert_eq!(world(json!(DMM), true)[0].document()["forwarding"], false);
     }
 
     #[test]

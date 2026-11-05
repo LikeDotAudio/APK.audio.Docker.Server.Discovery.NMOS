@@ -70,8 +70,8 @@ pub struct Snapshot {
     pub active_senders: BTreeMap<String, Value>,
     /// The broker `auto` resolves to. `None` until `main.rs` sets it.
     pub broker: Option<Broker>,
-    /// IS-07: source id → `(event_type, last state message)`. See `events.rs`.
-    pub events: BTreeMap<String, (String, Value)>,
+    /// IS-07: source id → `(/type document, last state message)`. See `events.rs`.
+    pub events: BTreeMap<String, (Value, Value)>,
     /// Where the four IS-05 maps are saved after every change. `None` = memory only.
     pub routes_file: Option<std::path::PathBuf>,
 }
@@ -292,11 +292,20 @@ pub fn route(path: &str, snapshot: &Snapshot) -> (u16, Value) {
                 Some((id, leaf)) => (id, Some(leaf)),
                 None => (item, None),
             };
-            let Some((event_type, state)) = snapshot.events.get(id) else { return not_found(path) };
+            let Some((type_doc, state)) = snapshot.events.get(id) else { return not_found(path) };
             return match leaf {
                 None => (200, json!(["state/", "type/"])),
-                Some("type") => (200, json!({ "type": event_type })),
-                Some("state") => (200, state.clone()),
+                Some("type") => (200, type_doc.clone()),
+                // The REST state is the SOURCE's: IS-07 forbids a flow_id in
+                // its identity (that belongs to the messages a flow carries on
+                // MQTT, which keep it).
+                Some("state") => {
+                    let mut state = state.clone();
+                    if let Some(identity) = state.get_mut("identity").and_then(Value::as_object_mut) {
+                        identity.remove("flow_id");
+                    }
+                    (200, state)
+                }
                 _ => not_found(path),
             };
         }
@@ -308,7 +317,13 @@ pub fn route(path: &str, snapshot: &Snapshot) -> (u16, Value) {
     if let Some(rest) = trimmed.strip_prefix(&conn_base) {
         let rest = rest.trim_start_matches('/');
         if rest.is_empty() {
-            return (200, json!(["single/"]));
+            return (200, json!(["bulk/", "single/"]));
+        }
+        if rest == "bulk" {
+            return (200, json!(["senders/", "receivers/"]));
+        }
+        if rest == "bulk/senders" || rest == "bulk/receivers" {
+            return (405, json!({ "code": 405, "error": "bulk endpoints take POST only", "debug": null }));
         }
         if rest == "single" {
             return (200, json!(["senders/", "receivers/"]));
@@ -435,11 +450,60 @@ pub fn serve_with(host: &str, port: u16, shared: Shared, notify: Option<Activati
     Ok(bound)
 }
 
+/// What a staging did beyond answering: activate now, or later.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Activation {
+    /// Activated in the call: re-register this endpoint.
+    Now(Kind, String),
+    /// Accepted for this TAI instant (ns): fire then (see `fire_scheduled`).
+    At(Kind, String, u128),
+}
+
+impl Snapshot {
+    /// The one transition into `/active`, immediate or scheduled: maps, the
+    /// IS-04 `subscription` with a new version, and the routes file.
+    fn activate(&mut self, kind: Kind, id: &str, staged_after: Value, active: Value) {
+        if kind == "sender" {
+            self.staged_senders.insert(id.to_string(), staged_after);
+            self.active_senders.insert(id.to_string(), active);
+        } else {
+            self.staged_receivers.insert(id.to_string(), staged_after);
+            self.active_receivers.insert(id.to_string(), active);
+        }
+        let mut resource = self.resource(kind, id).cloned().unwrap_or(Value::Null);
+        self.overlay_subscription(kind, &mut resource);
+        resource["version"] = json!(crate::nmos::version_now());
+        self.insert(kind, &resource);
+        self.persist_routes();
+    }
+}
+
+/// Stage one endpoint — the body of a single PATCH and of each bulk item.
+fn stage_one(kind: Kind, id: &str, params: &Value, snapshot: &mut Snapshot) -> (u16, Value, Option<Activation>) {
+    let current = snapshot.staged(kind, id);
+    let out = match connection::stage(kind, &current, params, &snapshot.broker(), &connection::tai_now()) {
+        Ok(out) => out,
+        Err((c, b)) => return (c, b, None),
+    };
+    let id = id.to_string();
+    if let Some(active) = out.active {
+        snapshot.activate(kind, &id, out.staged, active);
+        return (200, out.response, Some(Activation::Now(kind, id)));
+    }
+    if kind == "sender" {
+        snapshot.staged_senders.insert(id.clone(), out.staged);
+    } else {
+        snapshot.staged_receivers.insert(id.clone(), out.staged);
+    }
+    snapshot.persist_routes();
+    match out.scheduled {
+        Some(at) => (202, out.response, Some(Activation::At(kind, id, at))),
+        None => (200, out.response, None),
+    }
+}
+
 /// Route a PATCH request to IS-05 Connection API endpoints.
-///
-/// Returns the endpoint that was activated, if any, so the caller can
-/// re-register its IS-04 resource with the new `subscription`.
-pub fn route_patch(path: &str, patch: &Value, snapshot: &mut Snapshot) -> (u16, Value, Option<(Kind, String)>) {
+pub fn route_patch(path: &str, patch: &Value, snapshot: &mut Snapshot) -> (u16, Value, Option<Activation>) {
     let trimmed = path.trim_end_matches('/');
     let conn_base = format!("/x-nmos/connection/{CONNECTION_API_VERSION}");
     let Some(rest) = trimmed.strip_prefix(&conn_base) else {
@@ -458,40 +522,101 @@ pub fn route_patch(path: &str, patch: &Value, snapshot: &mut Snapshot) -> (u16, 
         if leaf != "staged" {
             return (405, json!({ "code": 405, "error": "can only PATCH /staged" }), None);
         }
-        let current = snapshot.staged(kind, id);
-        let out = match connection::stage(kind, &current, patch, &snapshot.broker(), &crate::nmos::version_now()) {
-            Ok(out) => out,
-            Err((c, b)) => return (c, b, None),
-        };
-        let id = id.to_string();
-        let activated = out.active.is_some();
-        if kind == "sender" {
-            snapshot.staged_senders.insert(id.clone(), out.staged);
-            if let Some(a) = out.active {
-                snapshot.active_senders.insert(id.clone(), a);
-            }
-        } else {
-            snapshot.staged_receivers.insert(id.clone(), out.staged);
-            if let Some(a) = out.active {
-                snapshot.active_receivers.insert(id.clone(), a);
-            }
-        }
-        if activated {
-            // The IS-04 document changes too — new subscription, new version.
-            let version = crate::nmos::version_now();
-            let mut resource = snapshot.resource(kind, &id).cloned().unwrap_or(Value::Null);
-            snapshot.overlay_subscription(kind, &mut resource);
-            resource["version"] = json!(version);
-            snapshot.insert(kind, &resource);
-            // Saved on every successful stage, so a restart keeps it.
-            snapshot.persist_routes();
-            return (200, out.response, Some((kind, id)));
-        }
-        snapshot.persist_routes();
-        return (200, out.response, None);
+        return stage_one(kind, id, patch, snapshot);
     }
     let (c, b) = not_found(path);
     (c, b, None)
+}
+
+/// `POST /bulk/{senders|receivers}`: `[{id, params}]` → `[{id, code, error?}]`.
+pub fn route_post(path: &str, body: &Value, snapshot: &mut Snapshot) -> (u16, Value, Vec<Activation>) {
+    let trimmed = path.trim_end_matches('/');
+    let kind: Kind = if trimmed == format!("/x-nmos/connection/{CONNECTION_API_VERSION}/bulk/senders") {
+        "sender"
+    } else if trimmed == format!("/x-nmos/connection/{CONNECTION_API_VERSION}/bulk/receivers") {
+        "receiver"
+    } else {
+        return (405, json!({ "code": 405, "error": "POST only on /bulk/senders and /bulk/receivers", "debug": null }), Vec::new());
+    };
+    let Some(items) = body.as_array() else {
+        return (400, json!({ "code": 400, "error": "the body must be an array of {id, params}", "debug": null }), Vec::new());
+    };
+    let mut results = Vec::new();
+    let mut fired = Vec::new();
+    for item in items {
+        let id = item["id"].as_str().unwrap_or_default();
+        let (code, out, act) = if snapshot.resource(kind, id).is_none() {
+            (404, json!({ "error": "no such endpoint" }), None)
+        } else {
+            stage_one(kind, id, &item["params"], snapshot)
+        };
+        let mut r = json!({ "id": id, "code": code });
+        if code >= 400 {
+            r["error"] = out.get("error").cloned().unwrap_or(json!("refused"));
+        }
+        results.push(r);
+        fired.extend(act);
+    }
+    (200, Value::Array(results), fired)
+}
+
+/// Fire a scheduled activation at `at` unless it was cancelled or replaced.
+fn fire_scheduled(shared: Shared, kind: Kind, id: String, at: u128, notify: Option<Activations>) {
+    std::thread::spawn(move || {
+        // `at` is TAI, like every IS-05 activation time.
+        let now = connection::tai_now_ns();
+        if at > now {
+            std::thread::sleep(std::time::Duration::from_nanos((at - now).min(u64::MAX as u128) as u64));
+        }
+        let Ok(mut snapshot) = shared.write() else { return };
+        let staged = snapshot.staged(kind, &id);
+        // Still the same pending activation? A cancel or a new schedule wins.
+        if staged["activation"]["activation_time"].as_str() != Some(connection::fmt_ts(at).as_str()) {
+            return;
+        }
+        let (active, after) = connection::fire(kind, &staged, &snapshot.broker());
+        snapshot.activate(kind, &id, after, active);
+        drop(snapshot);
+        if let Some(tx) = notify {
+            let _ = tx.send((kind, id));
+        }
+    });
+}
+
+/// Re-arm every scheduled activation the routes file restored: its timer died
+/// with the last process, and without one `/staged` would stay locked (423)
+/// for ever. One already due fires at once.
+pub fn rearm_scheduled(shared: &Shared, notify: Option<Activations>) -> usize {
+    let pending: Vec<(Kind, String, u128)> = match shared.read() {
+        Ok(s) => s
+            .staged_senders
+            .iter()
+            .map(|(id, v)| ("sender", id, v))
+            .chain(s.staged_receivers.iter().map(|(id, v)| ("receiver", id, v)))
+            .filter_map(|(k, id, v)| {
+                let at = v["activation"]["activation_time"].as_str().and_then(connection::parse_ts)?;
+                v["activation"]["mode"].as_str().filter(|m| m.starts_with("activate_scheduled"))?;
+                Some((k as Kind, id.clone(), at))
+            })
+            .collect(),
+        Err(_) => return 0,
+    };
+    for (kind, id, at) in &pending {
+        fire_scheduled(Arc::clone(shared), kind, id.clone(), *at, notify.clone());
+    }
+    pending.len()
+}
+
+/// After a PATCH or POST: tell the registry now, or arrange to fire later.
+fn after_staging(shared: &Shared, notify: Option<&Activations>, act: Activation) {
+    match act {
+        Activation::Now(kind, id) => {
+            if let Some(tx) = notify {
+                let _ = tx.send((kind, id));
+            }
+        }
+        Activation::At(kind, id, at) => fire_scheduled(Arc::clone(shared), kind, id, at, notify.cloned()),
+    }
 }
 
 fn handle(mut stream: TcpStream, shared: &Shared, notify: Option<&Activations>) -> std::io::Result<()> {
@@ -536,21 +661,24 @@ fn handle(mut stream: TcpStream, shared: &Shared, notify: Option<&Activations>) 
             // different fact from a 404.
             Err(_) => (503, json!({ "code": 503, "error": "snapshot unavailable" })),
         },
-        "PATCH" => {
+        "PATCH" | "POST" => {
             let mut body_bytes = vec![0u8; content_length];
             if content_length > 0 {
-                if let Err(e) = reader.read_exact(&mut body_bytes) {
-                    return Err(e);
-                }
+                reader.read_exact(&mut body_bytes)?;
             }
             match serde_json::from_slice::<Value>(&body_bytes) {
                 Err(e) => (400, json!({ "code": 400, "error": format!("the body is not JSON — {e}"), "debug": null })),
-                Ok(patch_json) => match shared.write() {
+                Ok(doc) => match shared.write() {
                     Ok(mut snapshot) => {
-                        let (code, body, activated) = route_patch(path, &patch_json, &mut snapshot);
+                        let (code, body, acts) = if method == "PATCH" {
+                            let (c, b, a) = route_patch(path, &doc, &mut snapshot);
+                            (c, b, a.into_iter().collect::<Vec<_>>())
+                        } else {
+                            route_post(path, &doc, &mut snapshot)
+                        };
                         drop(snapshot);
-                        if let (Some(endpoint), Some(tx)) = (activated, notify) {
-                            let _ = tx.send(endpoint);
+                        for act in acts {
+                            after_staging(shared, notify, act);
                         }
                         (code, body)
                     }
@@ -578,7 +706,7 @@ fn handle(mut stream: TcpStream, shared: &Shared, notify: Option<&Activations>) 
          Content-Type: {content_type}\r\n\
          Content-Length: {}\r\n\
          Access-Control-Allow-Origin: *\r\n\
-         Access-Control-Allow-Methods: GET, PATCH, OPTIONS\r\n\
+         Access-Control-Allow-Methods: GET, PUT, POST, PATCH, HEAD, OPTIONS, DELETE\r\n\
          Access-Control-Allow-Headers: Content-Type, Accept\r\n\
          Vary: Accept\r\n\
          Connection: close\r\n\r\n",
@@ -592,7 +720,10 @@ fn handle(mut stream: TcpStream, shared: &Shared, notify: Option<&Activations>) 
 pub fn reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
+        202 => "Accepted",
+        400 => "Bad Request",
         404 => "Not Found",
+        423 => "Locked",
         405 => "Method Not Allowed",
         503 => "Service Unavailable",
         _ => "OK",
@@ -648,7 +779,7 @@ mod tests {
         });
         let (patch_status, patch_res, activated) = route_patch("/x-nmos/connection/v1.1/single/receivers/rcv-1/staged", &patch, &mut s);
         assert_eq!(patch_status, 200);
-        assert_eq!(activated, Some(("receiver", "rcv-1".to_string())));
+        assert_eq!(activated, Some(Activation::Now("receiver", "rcv-1".to_string())));
         assert_eq!(patch_res["sender_id"], json!("snd-1"));
         assert_eq!(patch_res["master_enable"], json!(true));
 
@@ -674,6 +805,36 @@ mod tests {
         s.forget_connection("receiver", "rcv-1");
         assert_eq!(route("/x-nmos/connection/v1.1/single/receivers/rcv-1/active", &s).1["sender_id"], json!(null));
         assert_eq!(route_patch("/x-nmos/connection/v1.1/single/receivers/nope/staged", &patch, &mut s).0, 404);
+    }
+
+    #[test]
+    fn bulk_stages_every_item_and_reports_each() {
+        let mut s = snapshot();
+        s.insert("receiver", &json!({ "id": "rcv-1" }));
+        let body = json!([
+            { "id": "rcv-1", "params": { "sender_id": "snd-1", "master_enable": true, "activation": { "mode": "activate_immediate" } } },
+            { "id": "nope", "params": {} },
+            { "id": "rcv-1", "params": { "bogus": 1 } },
+        ]);
+        let (code, out, fired) = route_post("/x-nmos/connection/v1.1/bulk/receivers", &body, &mut s);
+        assert_eq!(code, 200);
+        let codes: Vec<u64> = out.as_array().unwrap().iter().map(|r| r["code"].as_u64().unwrap()).collect();
+        assert_eq!(codes, [200, 404, 400]);
+        assert_eq!(fired, vec![Activation::Now("receiver", "rcv-1".to_string())]);
+        assert_eq!(route("/x-nmos/connection/v1.1/bulk/receivers", &s).0, 405);
+        assert_eq!(route("/x-nmos/connection/v1.1/", &s).1, json!(["bulk/", "single/"]));
+    }
+
+    #[test]
+    fn a_scheduled_patch_answers_202_and_leaves_active_alone() {
+        let mut s = snapshot();
+        s.insert("receiver", &json!({ "id": "rcv-1" }));
+        let patch = json!({ "master_enable": true, "activation": { "mode": "activate_scheduled_relative", "requested_time": "5:0" } });
+        let (code, body, act) = route_patch("/x-nmos/connection/v1.1/single/receivers/rcv-1/staged", &patch, &mut s);
+        assert_eq!(code, 202);
+        assert!(matches!(act, Some(Activation::At("receiver", _, _))));
+        assert_eq!(body["activation"]["mode"], "activate_scheduled_relative");
+        assert_eq!(route("/x-nmos/connection/v1.1/single/receivers/rcv-1/active", &s).1["master_enable"], false);
     }
 
     #[test]
@@ -707,7 +868,9 @@ mod tests {
         let mut s = snapshot();
         assert_eq!(route("/x-nmos/events/v1.0/sources/", &s).1, json!([]));
         let state = json!({ "identity": { "source_id": "src-9" }, "event_type": "boolean", "payload": { "value": true } });
-        s.events.insert("src-9".into(), ("boolean".into(), state.clone()));
+        let mut on_the_wire = state.clone();
+        on_the_wire["identity"]["flow_id"] = json!("flow-9");
+        s.events.insert("src-9".into(), (json!({ "type": "boolean" }), on_the_wire));
         assert_eq!(route("/x-nmos/events/", &s).1, json!(["v1.0/"]));
         assert_eq!(route("/x-nmos/events/v1.0/", &s).1, json!(["sources/"]));
         assert_eq!(route("/x-nmos/events/v1.0/sources/", &s).1, json!(["src-9/"]));

@@ -16,12 +16,17 @@
 //!
 //! # What is deliberately refused
 //!
-//! * Scheduled activations (`activate_scheduled_absolute|relative`) answer
-//!   400 with a reason. Accepting one and never firing it would be a 200 that
-//!   lies; refusing it is a statement a controller can act on.
+//! * While a scheduled activation is pending, `/staged` is locked (423)
+//!   except to a PATCH whose activation mode is `null`, which cancels it.
 //! * Unknown top-level keys and unknown transport parameters answer 400, as
 //!   the IS-05 schemas require (`additionalProperties: false`).
-//! * Bulk (`/bulk/`) is not offered, and the API root does not list it.
+//!
+//! # Scheduled activations
+//!
+//! `activate_scheduled_absolute` (a `s:ns` instant) and `…_relative` (an
+//! offset from now) answer 202 with the instant they will fire; `nodeapi.rs`
+//! fires them on a thread of their own with [`fire`], the same transition an
+//! immediate activation makes.
 //!
 //! # The transport parameters
 //!
@@ -139,6 +144,53 @@ pub struct Staged {
     pub staged: Value,
     /// `Some` when the patch activated: the new `/active`.
     pub active: Option<Value>,
+    /// `Some(TAI ns)` when a scheduled activation was accepted.
+    pub scheduled: Option<u128>,
+}
+
+/// TAI − UTC. IS-05 activation times are TAI (`requested_time`,
+/// `activation_time`); the host clock is UTC. A wire constant: 37 s since the
+/// leap second of 2017-01-01, and the IERS has announced none since.
+pub const TAI_MINUS_UTC_NS: u128 = 37_000_000_000;
+
+/// Now, in TAI nanoseconds.
+pub fn tai_now_ns() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
+        + TAI_MINUS_UTC_NS
+}
+
+/// Now, as an IS-05 `s:ns` TAI timestamp.
+pub fn tai_now() -> String {
+    fmt_ts(tai_now_ns())
+}
+
+/// `s:ns` → nanoseconds.
+pub fn parse_ts(t: &str) -> Option<u128> {
+    let (s, ns) = t.split_once(':')?;
+    let s: u128 = s.parse().ok()?;
+    let ns: u128 = ns.parse().ok()?;
+    (ns < 1_000_000_000).then_some(s * 1_000_000_000 + ns)
+}
+
+/// nanoseconds → `s:ns`.
+pub fn fmt_ts(ns: u128) -> String {
+    format!("{}:{}", ns / 1_000_000_000, ns % 1_000_000_000)
+}
+
+fn is_scheduled(endpoint: &Value) -> bool {
+    endpoint["activation"]["mode"].as_str().is_some_and(|m| m.starts_with("activate_scheduled"))
+}
+
+/// A pending scheduled activation fires: `(active, staged afterwards)`.
+pub fn fire(kind: Kind, staged: &Value, broker: &Broker) -> (Value, Value) {
+    let mut active = staged.clone();
+    resolve_auto(kind, &mut active, broker);
+    let mut after = staged.clone();
+    after["activation"] = json!({ "mode": null, "requested_time": null, "activation_time": null });
+    (active, after)
 }
 
 /// Apply one PATCH to the current staged endpoint.
@@ -151,6 +203,13 @@ pub fn stage(kind: Kind, current: &Value, patch: &Value, broker: &Broker, now: &
         if !allowed.contains(&key.as_str()) || (key == "transport_file" && kind == "sender") {
             return Err(bad(format!("unknown property {key:?}")));
         }
+    }
+
+    // A pending scheduled activation locks the endpoint, except to the one
+    // PATCH that cancels it: an activation whose mode is null.
+    let cancels = patch_obj.get("activation").is_some_and(|a| a.get("mode").is_some_and(Value::is_null));
+    if is_scheduled(current) && !cancels {
+        return Err((423, json!({ "code": 423, "error": "a scheduled activation is pending; PATCH activation.mode null to cancel it", "debug": null })));
     }
 
     let mut next = current.clone();
@@ -203,8 +262,14 @@ pub fn stage(kind: Kind, current: &Value, patch: &Value, broker: &Broker, now: &
             match a.get("mode") {
                 None | Some(Value::Null) => None,
                 Some(Value::String(m)) if m == "activate_immediate" => Some(m.clone()),
-                Some(Value::String(m)) if m.starts_with("activate_scheduled") => {
-                    return Err(bad(format!("{m} is not supported by this node; use activate_immediate")));
+                Some(Value::String(m)) if m == "activate_scheduled_absolute" || m == "activate_scheduled_relative" => {
+                    let Some(req) = a.get("requested_time").and_then(Value::as_str).and_then(parse_ts) else {
+                        return Err(bad(format!("{m} needs requested_time as \"<seconds>:<nanoseconds>\"")));
+                    };
+                    let at = if m.ends_with("absolute") { req } else { parse_ts(now).unwrap_or(0) + req };
+                    let requested = a["requested_time"].clone();
+                    obj.insert("activation".into(), json!({ "mode": m, "requested_time": requested, "activation_time": fmt_ts(at) }));
+                    return Ok(Staged { response: next.clone(), staged: next, active: None, scheduled: Some(at) });
                 }
                 Some(other) => return Err(bad(format!("unknown activation mode {other}"))),
             }
@@ -214,7 +279,7 @@ pub fn stage(kind: Kind, current: &Value, patch: &Value, broker: &Broker, now: &
     let cleared = json!({ "mode": null, "requested_time": null, "activation_time": null });
     obj.insert("activation".into(), cleared);
     let Some(mode) = mode else {
-        return Ok(Staged { response: next.clone(), staged: next, active: None });
+        return Ok(Staged { response: next.clone(), staged: next, active: None, scheduled: None });
     };
 
     let fired = json!({ "mode": mode, "requested_time": null, "activation_time": now });
@@ -227,7 +292,7 @@ pub fn stage(kind: Kind, current: &Value, patch: &Value, broker: &Broker, now: &
 
     // After an immediate activation `/staged` goes back to "nothing pending",
     // which `next` already says.
-    Ok(Staged { response, staged: next, active: Some(active) })
+    Ok(Staged { response, staged: next, active: Some(active), scheduled: None })
 }
 
 /// Replace `auto` with what is actually in use.
@@ -299,11 +364,31 @@ mod tests {
     }
 
     #[test]
-    fn a_scheduled_activation_is_refused_not_ignored() {
+    fn a_scheduled_activation_is_accepted_locks_and_can_be_cancelled() {
         let current = default_staged("receiver", "r1", None);
-        let patch = json!({ "activation": { "mode": "activate_scheduled_relative", "requested_time": "1:0" } });
-        let (code, _) = stage("receiver", &current, &patch, &broker(), "1:2").unwrap_err();
-        assert_eq!(code, 400);
+        let patch = json!({ "sender_id": "s9", "master_enable": true,
+                            "activation": { "mode": "activate_scheduled_relative", "requested_time": "2:500" } });
+        let out = stage("receiver", &current, &patch, &broker(), "10:0").expect("accepted");
+        assert_eq!(out.scheduled, Some(12_000_000_500));
+        assert_eq!(out.response["activation"]["activation_time"], "12:500");
+        assert!(out.active.is_none(), "nothing is active until it fires");
+
+        // Locked while pending…
+        let (code, _) = stage("receiver", &out.staged, &json!({ "master_enable": false }), &broker(), "11:0").unwrap_err();
+        assert_eq!(code, 423);
+        // …and it fires into /active.
+        let (active, after) = fire("receiver", &out.staged, &broker());
+        assert_eq!(active["sender_id"], "s9");
+        assert_eq!(active["transport_params"][0]["source_host"], "10.0.0.5");
+        assert!(after["activation"]["mode"].is_null());
+        // A null mode cancels instead.
+        let cancelled = stage("receiver", &out.staged, &json!({ "activation": { "mode": null } }), &broker(), "11:0").unwrap();
+        assert!(cancelled.staged["activation"]["mode"].is_null());
+
+        let absolute = json!({ "activation": { "mode": "activate_scheduled_absolute", "requested_time": "99:0" } });
+        assert_eq!(stage("receiver", &current, &absolute, &broker(), "10:0").unwrap().scheduled, Some(99_000_000_000));
+        let bad = json!({ "activation": { "mode": "activate_scheduled_absolute" } });
+        assert_eq!(stage("receiver", &current, &bad, &broker(), "10:0").unwrap_err().0, 400);
     }
 
     #[test]

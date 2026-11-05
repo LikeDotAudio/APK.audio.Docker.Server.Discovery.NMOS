@@ -272,15 +272,17 @@ impl Bridge {
 
     /// Serve, register and publish what `events.rs` asked for.
     fn apply_effects(&self, fx: Effects) {
-        if fx.register.is_empty() && fx.states.is_empty() {
+        if fx.register.is_empty() && fx.states.is_empty() && fx.types.is_empty() {
             return;
         }
         if let Ok(mut snapshot) = self.snapshot.write() {
             for (kind, resource) in &fx.register {
                 snapshot.insert(kind, resource);
             }
+            let types: BTreeMap<&String, &serde_json::Value> = fx.types.iter().map(|(id, t)| (id, t)).collect();
             for (ids, event_type, msg) in &fx.states {
-                snapshot.events.insert(ids.source.clone(), (event_type.to_string(), msg.clone()));
+                let t = types.get(&ids.source).map(|t| (*t).clone()).unwrap_or_else(|| events::type_doc(event_type, None));
+                snapshot.events.insert(ids.source.clone(), (t, msg.clone()));
             }
         }
         if let Some(registry) = &self.registry {
@@ -375,6 +377,22 @@ impl Bridge {
         }
         state.0 = plan;
         state.1 = table;
+    }
+
+    /// A route document on the bus that is not a current route is cleared. A
+    /// route whose device has not replayed yet is cleared too and published
+    /// again by the next replan — harmless, and it heals every stale one.
+    /// True when the topic was a route document (consumed here).
+    fn prune_route_doc(&self, topic: &str, payload: &[u8]) -> bool {
+        let Some(receiver_id) = topic.strip_prefix(routes::ROUTES_ROOT) else { return false };
+        if payload.is_empty() {
+            return true;
+        }
+        let current = self.routes.lock().map(|s| s.0.iter().any(|r| r.receiver_id == receiver_id)).unwrap_or(true);
+        if !current {
+            self.publish_retained(topic, Vec::new());
+        }
+        true
     }
 
     /// Carry one live message along every route that listens to its topic.
@@ -514,6 +532,10 @@ fn main() {
     // as it takes to bind — a small window, and the one a controller polling
     // the registry lands in.
     if !dry_run {
+        let rearmed = nodeapi::rearm_scheduled(&snapshot, Some(activations_tx.clone()));
+        if rearmed > 0 {
+            println!("   ⏰ [bridge] {rearmed} scheduled IS-05 activation(s) re-armed from the routes file");
+        }
         match nodeapi::serve_with(&config.node_bind_host, config.node_port, Arc::clone(&snapshot), Some(activations_tx)) {
             Ok(bound) => {
                 // Bound, not requested. `port = 0` means "any", and advertising
@@ -629,6 +651,11 @@ fn main() {
                 // only on the first connect goes silent after the broker
                 // restarts and looks exactly like a bus with nothing on it.
                 bus::subscribe_all(&client);
+                // Its own route documents, so stale ones (a route that ended
+                // while this process was down) can be cleared. See `prune_route_doc`.
+                if let Err(e) = client.subscribe(format!("{}#", routes::ROUTES_ROOT), bus::qos(element::Delivery::Acknowledged)) {
+                    eprintln!("   ⚠️  [bridge] cannot watch {}# — {e}", routes::ROUTES_ROOT);
+                }
                 // Route sources were subscribed on the old session; ask again.
                 if let Ok(mut state) = bridge.routes.lock() {
                     state.2.clear();
@@ -637,6 +664,9 @@ fn main() {
                 println!("   🚀 [bridge] on the bus; watching {}", element::SUBSCRIPTIONS.join(" and "));
             }
             Ok(bus::Event::Incoming(bus::Packet::Publish(publish))) => {
+                if bridge.prune_route_doc(&publish.topic, &publish.payload) {
+                    continue;
+                }
                 bridge.forward(&publish.topic, &publish.payload, publish.retain);
                 let changes = match bridge.catalog.lock() {
                     // The lock is dropped HERE, before any HTTP. A registry
