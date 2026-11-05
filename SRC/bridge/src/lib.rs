@@ -39,6 +39,7 @@ pub mod discovered;
 pub mod element;
 pub mod events;
 pub mod ids;
+pub mod netbox;
 pub mod nmos;
 pub mod nodeapi;
 pub mod router;

@@ -61,6 +61,9 @@ pub struct Config {
     /// Discovery protocols whose devices are ALREADY records in an NMOS
     /// registry, and so are never registered again. See `config.ini`.
     pub mirror_protocols: Vec<String>,
+    /// Register only discovered devices NetBox holds (netbox.rs). Off by
+    /// default; and even on, only once a complete inventory has been read.
+    pub require_netbox: bool,
     /// Where IS-05 routes are kept across restarts (`state_file`, or
     /// `APK_NMOS_BRIDGE_STATE`). Unset = routes live in memory only, said at boot.
     pub state_file: Option<PathBuf>,
@@ -97,6 +100,7 @@ impl Default for Config {
             // list: re-registering those Devices fed the registry back into
             // itself — ROAD-3471, 11,722 of 11,844 Devices were echoes.
             mirror_protocols: vec!["nmos_device".into()],
+            require_netbox: false,
             state_file: None,
         }
     }
@@ -162,6 +166,9 @@ impl Config {
         // empty value out, so the only way to drop the default is a value.
         if let Some(v) = get("state_file") {
             self.state_file = Some(PathBuf::from(v));
+        }
+        if let Some(v) = get("require_netbox") {
+            self.require_netbox = matches!(v.to_ascii_lowercase().as_str(), "true" | "1" | "yes");
         }
         if let Some(v) = get("mirror_protocols") {
             self.mirror_protocols =

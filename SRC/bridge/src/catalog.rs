@@ -123,6 +123,10 @@ pub struct Catalog {
     mirrors: Vec<String>,
     /// This node's own label; a device that names it as its make is our echo.
     own_label: Option<String>,
+    /// NetBox's devices, as `netbox-agent` publishes them (netbox.rs).
+    netbox: crate::netbox::NetboxIndex,
+    /// Register only discovered devices NetBox holds (once its inventory is complete).
+    require_netbox: bool,
 }
 
 impl Catalog {
@@ -135,7 +139,40 @@ impl Catalog {
             forget_after,
             mirrors: Vec::new(),
             own_label: None,
+            netbox: Default::default(),
+            require_netbox: false,
         }
+    }
+
+    /// `config.ini [nmos-bridge] require_netbox`. See netbox.rs.
+    pub fn with_require_netbox(mut self, on: bool) -> Self {
+        self.require_netbox = on;
+        self
+    }
+
+    /// The NetBox gate is closed: on, and an inventory that is known and whole.
+    fn netbox_gate(&self) -> bool {
+        self.require_netbox && self.netbox.complete()
+    }
+
+    /// The NetBox device a discovered element is, by its presence id.
+    fn netbox_id_for(&self, origin: &Origin) -> Option<u64> {
+        match origin {
+            Origin::Discovery { device_id, .. } => self.netbox.id_for(device_id),
+            Origin::BareMetal { .. } => None,
+        }
+    }
+
+    /// Re-read one presence topic's sighting through the whole decision.
+    fn reobserve(&mut self, presence_topic: &str, now: u64, changes: &mut Vec<Change>) {
+        let Some(sighting) = self.discovered.sighting(presence_topic) else { return };
+        if self.is_own_echo(&sighting) {
+            // Withdraw it if an earlier identity let it in.
+            let key = observe_sighting(&sighting).key;
+            changes.extend(self.entries.remove(&key).map(|e| Change::Remove(e.element)));
+            return;
+        }
+        changes.extend(self.apply_observation(observe_sighting(&sighting), now));
     }
 
     /// Protocols whose sightings are registry records already. See the header.
@@ -232,6 +269,7 @@ impl Catalog {
                     "basis": e.basis.label(),
                     "evidence": e.evidence.label(),
                     "topics": e.topics,
+                    "netbox": e.netbox_id,
                 })
             })
             .collect();
@@ -248,10 +286,21 @@ impl Catalog {
                     .find(|v| !v.is_empty())
                     .cloned()
                     .unwrap_or_default();
+                let gated = !echo
+                    && s.registerable()
+                    && self.netbox_gate()
+                    && self.netbox.id_for(&s.device_id).is_none();
                 json!({
                     "presence_topic": s.presence_topic,
-                    "registerable": s.registerable() && !echo,
-                    "verdict": if echo { "not registered — this node's own Device, read back" } else { s.verdict() },
+                    "registerable": s.registerable() && !echo && !gated,
+                    "verdict": if echo {
+                        "not registered — this node's own Device, read back"
+                    } else if gated {
+                        "not registered — NetBox does not hold it (require_netbox)"
+                    } else {
+                        s.verdict()
+                    },
+                    "netbox": self.netbox.id_for(&s.device_id),
                     "online": s.online,
                     "what": what,
                     "prefixes": s.prefixes,
@@ -275,6 +324,13 @@ impl Catalog {
             "elements": elements,
             "discovery": discovery,
             "leaves": leaf_rules,
+            "netbox": {
+                "require": self.require_netbox,
+                "known": self.netbox.known(),
+                "complete": self.netbox.complete(),
+                "devices": self.netbox.device_count(),
+                "gate_closed": self.netbox_gate(),
+            },
         })
     }
 
@@ -290,18 +346,28 @@ impl Catalog {
         if self.is_mirror_topic(topic) {
             return Vec::new();
         }
+        // NetBox's inventory moved: every discovered device is decided again —
+        // its tag, and (with require_netbox) whether it is registered at all.
+        if crate::netbox::is_devices_topic(topic) {
+            let mut changes = Vec::new();
+            if self.netbox.ingest(topic, payload) {
+                let topics: Vec<String> = self
+                    .discovered
+                    .presence_topics()
+                    .iter()
+                    .filter(|t| !self.is_mirror_topic(t))
+                    .cloned()
+                    .collect();
+                for t in topics {
+                    self.reobserve(&t, now, &mut changes);
+                }
+            }
+            return changes;
+        }
         let touched = self.discovered.ingest(topic, payload);
         let mut changes = Vec::new();
         for presence_topic in touched {
-            if let Some(sighting) = self.discovered.sighting(&presence_topic) {
-                if self.is_own_echo(&sighting) {
-                    // Withdraw it if an earlier identity let it in.
-                    let key = observe_sighting(&sighting).key;
-                    changes.extend(self.entries.remove(&key).map(|e| Change::Remove(e.element)));
-                    continue;
-                }
-                changes.extend(self.apply_observation(observe_sighting(&sighting), now));
-            }
+            self.reobserve(&presence_topic, now, &mut changes);
         }
         changes
     }
@@ -326,7 +392,13 @@ impl Catalog {
         }
 
         let existing = self.entries.get(&observation.key).map(|e| &e.element);
-        let element = fold(existing, &observation, &self.label_prefix);
+        let mut element = fold(existing, &observation, &self.label_prefix);
+        element.netbox_id = self.netbox_id_for(&element.origin);
+        // THE NETBOX GATE (netbox.rs): with require_netbox on and a complete
+        // inventory, a discovered device NetBox does not hold is not registered.
+        if self.netbox_gate() && matches!(element.origin, Origin::Discovery { .. }) && element.netbox_id.is_none() {
+            return self.entries.remove(&observation.key).map(|e| Change::Remove(e.element));
+        }
         let fingerprint = element.fingerprint();
 
         let changed = match self.entries.get(&observation.key) {
@@ -455,6 +527,52 @@ mod tests {
     const PRESENCE: &str = "APK.audio/Discovery/dante/dante:00:0a:92:02:77:5b";
     const ON: &[u8] = br#"{"lastOnline":"2026-09-27T15:00:00.000Z","lastOffline":null,"lastDiscovered":"2026-09-27T15:00:00.000Z"}"#;
     const OFF: &[u8] = br#"{"lastOnline":"2026-09-27T15:00:00.000Z","lastOffline":"2026-09-27T16:00:00.000Z","lastDiscovered":"2026-09-27T15:00:00.000Z"}"#;
+
+    const NETBOX: &str = "APK.audio/System/Protocols/netbox/Device/Netbox-App_8080/devices";
+
+    fn dante_registered(c: &mut Catalog) {
+        c.apply(MODEL, b"Audinate DCM", 1_000);
+        c.apply(LINK, PRESENCE.as_bytes(), 1_000);
+        c.apply(PRESENCE, ON, 1_000);
+    }
+
+    #[test]
+    fn a_device_netbox_holds_is_tagged_with_its_id() {
+        let mut c = catalog();
+        dante_registered(&mut c);
+        let doc = br#"{"count":1,"returned":1,"devices":[{"id":42,"name":"dante:00:0a:92:02:77:5b"}]}"#;
+        match c.apply(NETBOX, doc, 1_001).as_slice() {
+            [Change::Upsert(e)] => assert_eq!(e.netbox_id, Some(42)),
+            other => panic!("expected the tag to re-register, got {other:?}"),
+        }
+        assert!(c.apply(NETBOX, doc, 1_002).is_empty(), "the same inventory changes nothing");
+        assert_eq!(c.decisions()["netbox"]["devices"], 1);
+    }
+
+    #[test]
+    fn require_netbox_withholds_only_on_a_complete_inventory() {
+        let mut c = catalog().with_require_netbox(true);
+        dante_registered(&mut c);
+        assert_eq!(c.elements().count(), 1, "no inventory read yet: the gate stays open");
+
+        // A partial page cannot prove absence: still open.
+        c.apply(NETBOX, br#"{"count":500,"returned":1,"devices":[{"id":1,"name":"other"}]}"#, 1_001);
+        assert_eq!(c.elements().count(), 1);
+
+        // Complete, and it does not hold this device: withdrawn, and said why.
+        match c.apply(NETBOX, br#"{"count":1,"returned":1,"devices":[{"id":1,"name":"other"}]}"#, 1_002).as_slice() {
+            [Change::Remove(e)] => assert_eq!(e.key, "Discovery/dante/dante:00:0a:92:02:77:5b"),
+            other => panic!("expected a withdrawal, got {other:?}"),
+        }
+        let verdict = c.decisions()["discovery"][0]["verdict"].as_str().unwrap().to_string();
+        assert!(verdict.contains("NetBox does not hold it"), "{verdict}");
+
+        // NetBox gains it: registered again, tagged.
+        match c.apply(NETBOX, br#"{"count":2,"returned":2,"devices":[{"id":1,"name":"other"},{"id":5,"name":"dante:00:0a:92:02:77:5b"}]}"#, 1_003).as_slice() {
+            [Change::Upsert(e)] => assert_eq!(e.netbox_id, Some(5)),
+            other => panic!("expected a registration, got {other:?}"),
+        }
+    }
 
     #[test]
     fn a_presence_document_alone_registers_nothing() {

@@ -124,6 +124,10 @@ pub fn version_now() -> String {
 fn tags(element: &Element) -> Value {
     let mut map = Map::new();
     map.insert("apk.audio/element-key".into(), json!([element.key]));
+    // The inventory of record holds this device (netbox.rs).
+    if let Some(id) = element.netbox_id {
+        map.insert("apk.audio/netbox".into(), json!([id.to_string()]));
+    }
     map.insert("apk.audio/direction".into(), json!([element.direction.label()]));
     map.insert("apk.audio/direction-basis".into(), json!([element.basis.label()]));
     map.insert("apk.audio/evidence".into(), json!([element.evidence.label()]));

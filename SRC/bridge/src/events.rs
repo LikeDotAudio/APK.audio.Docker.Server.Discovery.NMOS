@@ -329,6 +329,7 @@ mod tests {
             model: "34401A".into(),
             class: "DMM".into(),
             topics: Default::default(),
+            netbox_id: None,
         }
     }
 

@@ -573,6 +573,7 @@ fn main() {
         catalog: Mutex::new(
             Catalog::new(config.label_prefix.clone(), config.stale_after, config.forget_after)
                 .with_mirror_protocols(&config.mirror_protocols)
+                .with_require_netbox(config.require_netbox)
                 .with_own_label(own_label),
         ),
         snapshot,

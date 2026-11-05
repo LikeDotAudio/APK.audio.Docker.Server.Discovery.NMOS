@@ -215,6 +215,9 @@ pub struct Element {
     /// The topics this element has been seen on. Provenance, published as a tag
     /// so a reader of the registry can get back to the wire.
     pub topics: BTreeSet<String>,
+    /// The NetBox device this element is, when the inventory holds it. Set by
+    /// the catalog (`netbox.rs`), never by an observation.
+    pub netbox_id: Option<u64>,
 }
 
 impl Element {
@@ -227,7 +230,7 @@ impl Element {
     /// records against its own earlier self, one protocol over.
     pub fn fingerprint(&self) -> String {
         format!(
-            "{}|{}|{}|{}|{}|{}|{}",
+            "{}|{}|{}|{}|{}|{}|{}|{:?}",
             self.label,
             self.direction.label(),
             self.basis.label(),
@@ -235,6 +238,7 @@ impl Element {
             self.make,
             self.model,
             self.class,
+            self.netbox_id,
         )
     }
 
@@ -489,6 +493,7 @@ pub fn fold(existing: Option<&Element>, o: &Observation, prefix: &str) -> Elemen
             model: String::new(),
             class: String::new(),
             topics: BTreeSet::new(),
+            netbox_id: None,
         },
     };
 
