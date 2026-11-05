@@ -199,6 +199,9 @@ impl Config {
         if let Some(v) = first_environment(&["APK_NMOS_NODE_PORT"]).and_then(|v| v.parse().ok()) {
             self.node_port = v;
         }
+        if let Some(v) = first_environment(&["APK_NMOS_REQUIRE_NETBOX"]) {
+            self.require_netbox = matches!(v.to_ascii_lowercase().as_str(), "true" | "1" | "yes");
+        }
         if let Some(v) = first_environment(&["APK_NMOS_BRIDGE_STATE"]) {
             self.state_file = Some(PathBuf::from(v));
         }

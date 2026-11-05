@@ -53,7 +53,10 @@ cargo run --manifest-path SRC/bridge/Cargo.toml -- --dry-run --for 10
    topic) and forwards live messages into the device's input (`<VISA Device prefix>/Write`), with the
    guards in PRINCIPLES; route documents at `…/nmos-bridge/Routes/<receiver_id>`.
 8. `netbox.rs` reads `APK.audio/System/Protocols/netbox/Device/<host>/index` (PLUGIN.NETBOX) and tags
-   matched Devices `apk.audio/netbox`; `require_netbox` in `config.ini` gates registration on it.
+   matched Devices `apk.audio/netbox`; `require_netbox` in `config.ini` (or `APK_NMOS_REQUIRE_NETBOX=true`
+   in the environment `up-stack.sh` runs in) gates registration on it. Proven live 2026-11-05: on, 41
+   devices NetBox did not hold (22 simulators, 19 NICs) were withdrawn and every registered discovery
+   Device was NetBox-tagged; off again, they came back.
 
 State: IS-05 routes are saved to `APK_NMOS_BRIDGE_STATE` (`/var/lib/apk/nmos-bridge/routes.json` on the
 `nmos-bridge-state` volume) after every change. The MQTT session takes packets up to 1 MiB (`bus.rs`):

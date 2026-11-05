@@ -57,6 +57,10 @@ services:
       # IS-05 ROUTES across restarts: the bridge saves /staged and /active here
       # after every PATCH and re-attaches them as devices re-register.
       APK_NMOS_BRIDGE_STATE: /var/lib/apk/nmos-bridge/routes.json
+      # NETBOX GATE (bridge netbox.rs): "true" registers only discovered devices
+      # NetBox holds, once its inventory is complete. Default off; config.ini's
+      # require_netbox is the same switch, this overrides it.
+      APK_NMOS_REQUIRE_NETBOX: "${APK_NMOS_REQUIRE_NETBOX:-false}"
     volumes:
       - type: volume
         source: apk-audio-logs
