@@ -42,7 +42,22 @@ cargo run --manifest-path SRC/bridge/Cargo.toml -- --dry-run --for 10
    (`urn:x-nmos:transport:mqtt`, `urn:x-nmos:format:data`); ids from `ids.rs`.
 4. `registry.rs` (`RegistryClient`) registers them into IS-04 Registration on the registry; `heartbeat_loop()`
    keeps the lease and sweeps stale/forgotten elements.
-5. `nodeapi.rs` serves the same snapshot read-only on 3218.
+5. `nodeapi.rs` serves the same snapshot on 3218: the IS-04 Node API (read-only), the IS-05 Connection API
+   (`/x-nmos/connection/v1.1/`, single and bulk; rules in `connection.rs`), the IS-07 Events API
+   (`/x-nmos/events/v1.0/sources/<id>/{type,state}`) and `/x-catalog` (the catalog's decisions, with a
+   `netbox` block).
+6. `events.rs` turns each `…/Device/…/Reading/<command>[/<field>]` of a registered element into an IS-07
+   source/flow/sender plus one boolean tally per element, published retained at
+   `APK.audio/System/Protocols/nmos-bridge/Events/<source_id>`.
+7. `routes.rs` plans every enabled receiver's route (listens on its `broker_topic`, default the sender's
+   topic) and forwards live messages into the device's input (`<VISA Device prefix>/Write`), with the
+   guards in PRINCIPLES; route documents at `…/nmos-bridge/Routes/<receiver_id>`.
+8. `netbox.rs` reads `APK.audio/System/Protocols/netbox/Device/<host>/index` (PLUGIN.NETBOX) and tags
+   matched Devices `apk.audio/netbox`; `require_netbox` in `config.ini` gates registration on it.
+
+State: IS-05 routes are saved to `APK_NMOS_BRIDGE_STATE` (`/var/lib/apk/nmos-bridge/routes.json` on the
+`nmos-bridge-state` volume) after every change. The MQTT session takes packets up to 1 MiB (`bus.rs`):
+rumqttc's ~10 KB default silently drops NetBox's index.
 
 Other binaries: `nmos-simulation` (`simmain.rs`) registers `PODS/POD.THIN/OS/Simulation/Bench.json` under its
 own node on 3219, tagged `apk.audio/simulated` (not started by the container); `nmos-router` (`routermain.rs`)
@@ -51,7 +66,12 @@ plans the HP 3235's ports as an IS-04 node, `--plan`/`--dry-run` only.
 ## Ports (all `127.0.0.1`)
 
 3208 sandbox · 3209 Settings · 3210 IS-04 Registration · 3211 Query · 3212 Node · 3213 Query WS · 3215 IS-05 +
-IS-08 · 3216 IS-07 · 3217 IS-07 WS · 3218 bridge Node API · 10641 IS-09 · 5000/5001 suite (conformance).
+IS-08 · 3216 IS-07 · 3217 IS-07 WS · 3218 bridge Node + IS-05 + IS-07 APIs · 10641 IS-09 · 5000/5001 suite
+(conformance).
+
+Grade the bridge: `curl -X POST http://127.0.0.1:5000/api -d '{"suite":"IS-05-01","host":["NMOS-Dev"],
+"port":[3218],"version":["v1.1"],"selector":[null],"urlpath":[null],"output":"json"}'` (and `IS-07-01`,
+`v1.0`). The suite PATCHes every endpoint and leaves them `master_enable: false`.
 
 3212 is the MOCK node's Node API. The registry runs a Node API of its own, which nmos-cpp defaults to 3212
 too; in this one container the registry starts first and took it, the mock node logged `Address already in

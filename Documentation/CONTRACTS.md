@@ -3,16 +3,23 @@
 Part of the **APK.audio** contracts framework (`contracts/` at the APK.audio repository root:
 `@apkaudio/contracts` for TypeScript, `apkaudio-contracts` for Rust, `apkaudio_contracts` for Python).
 `apkaudio-nmos-bridge` (0.2.0) takes `apkaudio-contracts` and `apk-plugin-runner` from APK.plugin.SDK at
-`tag = "sdk-v0.7"` (git, so it works from the `../SRC` build context) and **calls** them: presence
+`tag = "sdk-v2.0"` (git, so it works from the `../SRC` build context) and **calls** them: presence
 (`apkaudio_contracts::discovery_presence::{parse, is_online}`), broker credentials
 (`apkaudio_contracts::broker_auth::credentials`, `APK_MQTT_USERNAME`/`APK_MQTT_PASSWORD` passed through compose),
 topic roots (`apkaudio_contracts::topics` builders), and the runner's `presence::LINK_LEAF`. Nothing is restated.
 
 ---
 
-## No `System/Protocols/PROTOCOL.discovery.NMOS/…` mailbox
+## What `nmos-bridge` publishes — `APK.audio/System/Protocols/nmos-bridge/…` (since 2026-11-05)
 
-Nothing in this stack publishes to the bus. `nmos-bridge` is a subscriber only.
+| Topic | Retained | What |
+|---|---|---|
+| `…/nmos-bridge/Events/<source_id>` | yes | IS-07 `state` message of one get source or a device's boolean tally (`events.rs`); cleared when the element is withdrawn |
+| `…/nmos-bridge/Routes/<receiver_id>` | yes | one enabled IS-05 route: `listens_to`, `forwards_to`, `forwarding`, `why_not` (`routes.rs`); cleared when the route ends or is stale |
+| the device's input, e.g. `…/visa/Device/<f>/<m>/<dev>/Write` | no | a routed sender's live message, forwarded; only one line of plain SCPI into a `/Write`, never a retained replay |
+
+All three sit inside the contracts' `System/Protocols/{proto}/{...path}` family; the bridge subscribes to
+none of the first two, so it cannot hear itself.
 
 ### What `nmos-bridge` reads (`SRC/bridge/src/element.rs`)
 
@@ -20,7 +27,10 @@ Nothing in this stack publishes to the bus. `nmos-bridge` is a subscriber only.
 |---|---|
 | `APK.audio/Discovery/{protocol}/{deviceId}` | one NMOS Device per discovered device (online ⇔ `lastOnline` later than `lastOffline`) |
 | `APK.audio/System/BareMetal/{target}/…` | one NMOS Device per BareMetal element |
-| `APK.audio/System/Protocols/{proto}/Device/…` | one NMOS Device per protocol device |
+| `APK.audio/System/Protocols/{proto}/Device/…` | one NMOS Device per protocol device; its `…/Reading/<command>[/<field>]` become IS-07 sources (`events.rs`) |
+| `APK.audio/System/Protocols/netbox/Device/<host>/index` | NetBox's inventory (`{data: {count, returned, index: [[id, name]…]}}`), matched by presence id → `apk.audio/netbox` tag (`netbox.rs`) |
+| `APK.audio/System/Protocols/nmos-bridge/Routes/#` | its own route documents, read only to clear stale ones |
+| each enabled route's `broker_topic` | the messages it forwards (subscribed per route) |
 
 Agents (`APK.audio/System/Agents/…`) are not elements, so the bridge never registers itself.
 
@@ -41,7 +51,11 @@ read by the contract's parse (exactly `lastOnline`, `lastOffline`, `lastDiscover
 
 IS-04 Registration API `POST`s to `registry_host:3210`: one Node, and per element one Device labelled
 `APK:audio:…` with one Sender and one Receiver; ids are UUIDv5 of the element's bus identity; lease renewed
-every 2 s; stale at 90 s, forgotten at 300 s. Its own IS-04 Node API on `:3218` is read-only (`405` on writes).
+every 2 s; stale at 90 s, forgotten at 300 s. Per answered get, an IS-07 Source/Flow/Sender (and one tally per
+element). Its IS-04 Node API on `:3218` is read-only; beside it on the same port, the IS-05 Connection API
+(`PATCH …/single/{senders|receivers}/<id>/staged`, `POST …/bulk/{senders|receivers}`) and the IS-07 Events API
+(`GET …/events/v1.0/sources/<id>/{type,state}`). An activation re-registers the endpoint with its new
+`subscription`; routes persist in `APK_NMOS_BRIDGE_STATE`.
 
 ### What it publishes about itself — `GET :3218/x-catalog`
 
@@ -50,13 +64,14 @@ every 2 s; stale at 90 s, forgotten at 300 s. Its own IS-04 Node API on `:3218` 
 every heartbeat. Fields: `schema`, `bridge_version`, `api_version`, `subscriptions` (the three filters above),
 `elements[]` (`key`, `label`, `origin` baremetal|discovery, `direction`, `basis`, `evidence`, `topics`),
 `discovery[]` (`presence_topic`, `registerable`, `verdict`, `online`, `what`, `prefixes`) and `leaves[]`
-(`leaf`, `direction`, `evidence` for each BareMetal leaf seen, plus `*`). NMOS.Server `bridge.html` renders it
+(`leaf`, `direction`, `evidence` for each BareMetal leaf seen, plus `*`); since 2026-11-05 `elements[].netbox`,
+`discovery[].netbox` and a `netbox` block (`require`, `known`, `complete`, `devices`, `gate_closed`). NMOS.Server `bridge.html` renders it
 instead of carrying a copy of these rules; a field changing meaning bumps the schema word.
 
 ## The NMOS surface this stack serves (all `127.0.0.1`)
 
 3209 Settings · 3210 IS-04 Registration · 3211 IS-04 Query (+ 3213 WS) · 3212 mock-node IS-04 Node ·
-3215 IS-05 Connection + IS-08 Channel Mapping · 3216 IS-07 Events (+ 3217 WS) · 3218 bridge Node API ·
+3215 IS-05 Connection + IS-08 Channel Mapping · 3216 IS-07 Events (+ 3217 WS) · 3218 bridge Node + IS-05 + IS-07 APIs ·
 10641 IS-09 System · 3208 sandbox dashboard · under `conformance`: 5000 AMWA suite, 5001 facade.
 Registry expiry interval 12 s (`SRC/conf/registry.json`). No authentication; the loopback bind is the control.
 
