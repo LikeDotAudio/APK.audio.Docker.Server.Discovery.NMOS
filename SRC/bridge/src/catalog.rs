@@ -178,6 +178,23 @@ impl Catalog {
         self.element(&format!("Discovery/{protocol}/{device_id}"))
     }
 
+    /// Where a device takes input: `<its VISA Device prefix>/Write` for every
+    /// `presence_topic` link it has under the VISA tree. The contract's own
+    /// wildcard says where that tree is. Empty for anything else — see routes.rs.
+    pub fn inputs_for(&self, key: &str) -> Vec<String> {
+        let Some(rest) = key.strip_prefix("Discovery/") else { return Vec::new() };
+        let presence = format!("{}{rest}", crate::discovered::DISCOVERY_ROOT.as_str());
+        let Some(sighting) = self.discovered.sighting(&presence) else { return Vec::new() };
+        let write = apkaudio_contracts::topics::visa_write_wildcard();
+        let visa_root = write.split('+').next().unwrap_or_default();
+        sighting
+            .prefixes
+            .iter()
+            .filter(|p| !visa_root.is_empty() && p.starts_with(visa_root))
+            .map(|p| format!("{p}/{}", apkaudio_contracts::topics::DEVICE_WRITE_LEAF))
+            .collect()
+    }
+
     pub fn elements(&self) -> impl Iterator<Item = &Element> {
         self.entries.values().map(|e| &e.element)
     }

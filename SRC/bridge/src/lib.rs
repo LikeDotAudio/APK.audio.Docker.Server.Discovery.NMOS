@@ -42,6 +42,7 @@ pub mod ids;
 pub mod nmos;
 pub mod nodeapi;
 pub mod router;
+pub mod routes;
 pub mod routernmos;
 pub mod registry;
 pub mod simconfig;

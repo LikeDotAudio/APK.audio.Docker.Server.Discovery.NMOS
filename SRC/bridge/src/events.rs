@@ -58,10 +58,12 @@ const READING: &str = "/Reading/";
 /// The IS-07 Events API version served beside the Node API.
 pub const EVENTS_API_VERSION: &str = "v1.0";
 
-/// `(device prefix, command)` for a `…/Device/…/Reading/<command>` topic.
+/// `(device prefix, get)` for `…/Device/…/Reading/<command>` or, when one
+/// reply carries several values, `…/Reading/<command>/<field>` — each field is
+/// its own get (`Get_Bw/time`), because each is its own value and type.
 pub fn parse_reading(topic: &str) -> Option<(&str, &str)> {
-    let (prefix, command) = topic.rsplit_once(READING)?;
-    if command.is_empty() || command.contains('/') || !prefix.contains("/Device/") {
+    let (prefix, command) = topic.split_once(READING)?;
+    if command.is_empty() || command.split('/').count() > 2 || command.split('/').any(str::is_empty) || !prefix.contains("/Device/") {
         return None;
     }
     Some((prefix, command))
@@ -308,6 +310,11 @@ mod tests {
         let t = "APK.audio/System/Protocols/visa/Device/DMM/34401A/DevttyUSB3/Reading/Get_Func";
         assert_eq!(parse_reading(t), Some(("APK.audio/System/Protocols/visa/Device/DMM/34401A/DevttyUSB3", "Get_Func")));
         assert_eq!(parse_reading("APK.audio/System/Protocols/visa/Device/DMM/34401A/DevttyUSB3"), None);
+        assert_eq!(
+            parse_reading("APK.audio/System/Protocols/visa/Device/SA/N9320B/Dev1/Reading/Get_Bw/time"),
+            Some(("APK.audio/System/Protocols/visa/Device/SA/N9320B/Dev1", "Get_Bw/time"))
+        );
+        assert_eq!(parse_reading("APK.audio/System/Protocols/visa/Device/SA/N9320B/Dev1/Reading/a/b/c"), None);
         assert_eq!(parse_reading("APK.audio/Gui/Reading/x"), None);
     }
 

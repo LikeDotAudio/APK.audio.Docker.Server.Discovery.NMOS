@@ -28,10 +28,12 @@
 //!   neither of them can name this process — an agent is not a device. The
 //!   exclusion is structural rather than a name filter, which is why there is no
 //!   list of names to keep in step.
-//! * **It writes one thing to the bus: IS-07 state.** Under
-//!   `APK.audio/System/Protocols/nmos-bridge/Events/<source_id>`, retained,
-//!   a tree nothing it reads can match — so it cannot hear itself, and nothing
-//!   it writes can be mistaken for the device it describes. See `events.rs`.
+//! * **It writes three things to the bus, and nothing else.** IS-07 state at
+//!   `…/nmos-bridge/Events/<source_id>` and each route's document at
+//!   `…/nmos-bridge/Routes/<receiver_id>` (both retained, in a tree nothing it
+//!   reads can match), and — only for an active IS-05 route — the routed
+//!   sender's live messages, into the device's own input (`routes.rs`, with
+//!   its guards: no retained replay, only plain SCPI into a `/Write`, no chains).
 //!
 //! # The three threads, and why the work is split that way
 //!
@@ -53,6 +55,8 @@ use apkaudio_nmos_bridge::config::Config;
 use apkaudio_nmos_bridge::connection::Broker;
 use apkaudio_nmos_bridge::element::{self, Element};
 use apkaudio_nmos_bridge::events::{self, Effects, Events};
+use apkaudio_nmos_bridge::routes::{self, Route};
+use std::collections::{BTreeMap, BTreeSet};
 use apkaudio_nmos_bridge::nmos::{self, ElementResources, NodeIdentity};
 use apkaudio_nmos_bridge::nodeapi::{self, Shared, Snapshot};
 use apkaudio_nmos_bridge::registry::{self, Heartbeat, RegistryClient};
@@ -96,6 +100,9 @@ struct Bridge {
     /// The bus client, for IS-07 state messages only. `None` in `--dry-run`
     /// and until connected: a dry run writes nothing anywhere.
     bus: Mutex<Option<bus::Client>>,
+    /// IS-05 routes as they forward: the plan, the source → targets table, and
+    /// the source topics already subscribed. See `routes.rs`.
+    routes: Mutex<(Vec<Route>, BTreeMap<String, Vec<String>>, BTreeSet<String>)>,
 }
 
 fn now_ms() -> i64 {
@@ -326,6 +333,75 @@ impl Bridge {
         }
     }
 
+    /// Re-plan every active route; publish what changed; subscribe new sources.
+    fn replan_routes(&self) {
+        let (active, receivers, senders, active_senders) = match self.snapshot.read() {
+            Ok(s) => (s.active_receivers.clone(), s.receivers.clone(), s.senders.clone(), s.active_senders.clone()),
+            Err(_) => return,
+        };
+        let plan = {
+            let Ok(catalog) = self.catalog.lock() else { return };
+            let inputs = |key: &str| catalog.inputs_for(key);
+            routes::plan(&active, &receivers, &senders, &active_senders, &inputs)
+        };
+        let Ok(mut state) = self.routes.lock() else { return };
+        if state.0 == plan {
+            return;
+        }
+        let now: BTreeSet<&String> = plan.iter().map(|r| &r.receiver_id).collect();
+        for gone in state.0.iter().filter(|r| !now.contains(&r.receiver_id)) {
+            self.publish_retained(&gone.topic(), Vec::new());
+        }
+        for r in plan.iter().filter(|r| !state.0.contains(r)) {
+            match &r.idle {
+                None => println!("   🔀 [bridge] route {}: {} → {}", r.label, r.source.as_deref().unwrap_or("?"), r.targets.join(", ")),
+                Some(why) => println!("   ⏸️  [bridge] route {} not forwarding — {why}", r.label),
+            }
+            self.publish_retained(&r.topic(), r.document().to_string().into_bytes());
+        }
+        let table = routes::table(&plan);
+        if let Ok(guard) = self.bus.lock() {
+            if let Some(client) = guard.as_ref() {
+                let new: Vec<String> = table.keys().filter(|s| !state.2.contains(*s)).cloned().collect();
+                for source in &new {
+                    match client.try_subscribe(source.as_str(), bus::qos(element::Delivery::Acknowledged)) {
+                        Ok(()) => {
+                            state.2.insert(source.clone());
+                        }
+                        Err(e) => eprintln!("   ⚠️  [bridge] cannot listen to route source {source} — {e}"),
+                    }
+                }
+            }
+        }
+        state.0 = plan;
+        state.1 = table;
+    }
+
+    /// Carry one live message along every route that listens to its topic.
+    fn forward(&self, topic: &str, payload: &[u8], retained: bool) {
+        // A retained replay is history, not a command: it never fires a device.
+        if retained {
+            return;
+        }
+        let targets = match self.routes.lock() {
+            Ok(state) => state.1.get(topic).cloned().unwrap_or_default(),
+            Err(_) => return,
+        };
+        let write_leaf = format!("/{}", apkaudio_contracts::topics::DEVICE_WRITE_LEAF);
+        for target in targets {
+            if target.ends_with(&write_leaf) && !routes::scpi_safe(payload) {
+                eprintln!("   🛑 [bridge] not forwarded to {target}: not one line of plain SCPI");
+                continue;
+            }
+            let Ok(guard) = self.bus.lock() else { return };
+            if let Some(client) = guard.as_ref() {
+                if let Err(e) = client.try_publish(&target, bus::qos(element::Delivery::Acknowledged), false, payload.to_vec()) {
+                    eprintln!("   ⚠️  [bridge] not forwarded to {target} — {e}");
+                }
+            }
+        }
+    }
+
     fn publish_retained(&self, topic: &str, payload: Vec<u8>) {
         let Ok(guard) = self.bus.lock() else { return };
         let Some(client) = guard.as_ref() else { return };
@@ -482,6 +558,7 @@ fn main() {
         catalog_published: std::sync::atomic::AtomicU64::new(0),
         events: Mutex::new(Events::new(config.forget_after)),
         bus: Mutex::new(None),
+        routes: Mutex::new((Vec::new(), BTreeMap::new(), BTreeSet::new())),
     });
 
     println!("\x1b[1mnmos-bridge\x1b[0m — the DataBus, as an NMOS node");
@@ -536,6 +613,7 @@ fn main() {
                     ),
                     Err(e) => eprintln!("   ⚠️  [bridge] {kind} {id} activation not registered — {e}"),
                 }
+                patched.replan_routes();
             }
         });
     }
@@ -551,9 +629,15 @@ fn main() {
                 // only on the first connect goes silent after the broker
                 // restarts and looks exactly like a bus with nothing on it.
                 bus::subscribe_all(&client);
+                // Route sources were subscribed on the old session; ask again.
+                if let Ok(mut state) = bridge.routes.lock() {
+                    state.2.clear();
+                    state.0.clear();
+                }
                 println!("   🚀 [bridge] on the bus; watching {}", element::SUBSCRIPTIONS.join(" and "));
             }
             Ok(bus::Event::Incoming(bus::Packet::Publish(publish))) => {
+                bridge.forward(&publish.topic, &publish.payload, publish.retain);
                 let changes = match bridge.catalog.lock() {
                     // The lock is dropped HERE, before any HTTP. A registry
                     // that has stopped answering must slow registration and
@@ -638,6 +722,9 @@ fn heartbeat_loop(bridge: Arc<Bridge>, interval: u64, sweep_every: u64) {
                 }
             }
         }
+        // Routes follow devices appearing and leaving (a restored route waits
+        // for its device's replay). Publishes only what changed.
+        bridge.replan_routes();
         // Every heartbeat, so the last messages of a burst the rate limit
         // skipped reach /x-catalog within one interval.
         bridge.publish_catalog(true);
