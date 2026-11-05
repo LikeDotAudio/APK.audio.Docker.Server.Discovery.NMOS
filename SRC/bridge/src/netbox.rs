@@ -5,8 +5,11 @@
 //! Owner, 2026-11-04: "if something is discovered it should be registered; if
 //! it's in netbox it should be nmos registered". `netbox-agent`
 //! (PLUGIN.NETBOX) publishes each NetBox's devices retained at
-//! `APK.audio/System/Protocols/netbox/Device/<host>/devices`:
-//! `{count, returned, devices: [{id, name, serial, …}]}`.
+//! `APK.audio/System/Protocols/netbox/Device/<host>/index`, in the agent's
+//! envelope (`publish::envelope`): `{host, leaf, at, …, data: {count,
+//! returned, index: [[id, name], …]}}` — EVERY device's identity, ~50 bytes
+//! each. Not the `devices` leaf: that is a 50-row page of full rows for
+//! displays, and a page can never prove a device absent.
 //!
 //! # The join key is NetBox's own, already
 //!
@@ -41,12 +44,12 @@ pub struct NetboxIndex {
     servers: BTreeMap<String, Server>,
 }
 
-/// `(prefix, suffix)` of the devices leaf: `…/netbox/Device/` and `/devices`.
+/// `(prefix, suffix)` of the index leaf: `…/netbox/Device/` and `/index`.
 fn devices_topic_parts() -> (String, &'static str) {
-    (format!("{}netbox/Device/", crate::discovered::PROTOCOLS_ROOT.as_str()), "/devices")
+    (format!("{}netbox/Device/", crate::discovered::PROTOCOLS_ROOT.as_str()), "/index")
 }
 
-/// True for `APK.audio/System/Protocols/netbox/Device/<host>/devices`.
+/// True for `APK.audio/System/Protocols/netbox/Device/<host>/index`.
 pub fn is_devices_topic(topic: &str) -> bool {
     let (head, tail) = devices_topic_parts();
     topic
@@ -64,11 +67,13 @@ impl NetboxIndex {
             None => {
                 self.servers.remove(topic);
             }
-            Some(doc) => {
-                let rows = doc["devices"].as_array().cloned().unwrap_or_default();
+            Some(envelope) => {
+                // The agent wraps every leaf; the rows are under `data`.
+                let doc = envelope.get("data").cloned().unwrap_or(envelope);
+                let rows = doc["index"].as_array().cloned().unwrap_or_default();
                 let by_name: BTreeMap<String, u64> = rows
                     .iter()
-                    .filter_map(|d| Some((d["name"].as_str()?.to_string(), d["id"].as_u64()?)))
+                    .filter_map(|d| Some((d[1].as_str()?.to_string(), d[0].as_u64()?)))
                     .collect();
                 let count = doc["count"].as_u64();
                 let returned = doc["returned"].as_u64().unwrap_or(rows.len() as u64);
@@ -103,12 +108,13 @@ impl NetboxIndex {
 mod tests {
     use super::*;
 
-    const T: &str = "APK.audio/System/Protocols/netbox/Device/Netbox-App_8080/devices";
+    const T: &str = "APK.audio/System/Protocols/netbox/Device/Netbox-App_8080/index";
 
     #[test]
     fn only_the_devices_leaf_is_read() {
         assert!(is_devices_topic(T));
         assert!(!is_devices_topic("APK.audio/System/Protocols/netbox/Device/Netbox-App_8080/state"));
+        assert!(!is_devices_topic("APK.audio/System/Protocols/netbox/Device/Netbox-App_8080/devices"), "a display page is not the index");
         assert!(!is_devices_topic("APK.audio/System/Protocols/visa/Device/x/devices"));
     }
 
@@ -116,7 +122,7 @@ mod tests {
     fn devices_are_found_by_their_presence_id_name() {
         let mut ix = NetboxIndex::default();
         assert!(!ix.known());
-        let doc = br#"{"count":2,"returned":2,"devices":[{"id":7,"name":"visa:ASRL-dev-ttyUSB3::INSTR"},{"id":9,"name":"nic:00:0a"}]}"#;
+        let doc = br#"{"host":"http://Netbox-App:8080","leaf":"index","data":{"count":2,"returned":2,"index":[[7,"visa:ASRL-dev-ttyUSB3::INSTR"],[9,"nic:00:0a"]]}}"#;
         assert!(ix.ingest(T, doc));
         assert!(!ix.ingest(T, doc), "the same document changes nothing");
         assert_eq!(ix.id_for("visa:ASRL-dev-ttyUSB3::INSTR"), Some(7));
@@ -129,7 +135,7 @@ mod tests {
     #[test]
     fn a_partial_page_is_not_complete() {
         let mut ix = NetboxIndex::default();
-        ix.ingest(T, br#"{"count":500,"returned":100,"devices":[{"id":1,"name":"a"}]}"#);
+        ix.ingest(T, br#"{"leaf":"index","data":{"count":5000,"returned":1000,"index":[[1,"a"]]}}"#);
         assert!(ix.known() && !ix.complete());
     }
 }

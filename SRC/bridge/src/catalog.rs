@@ -528,7 +528,7 @@ mod tests {
     const ON: &[u8] = br#"{"lastOnline":"2026-09-27T15:00:00.000Z","lastOffline":null,"lastDiscovered":"2026-09-27T15:00:00.000Z"}"#;
     const OFF: &[u8] = br#"{"lastOnline":"2026-09-27T15:00:00.000Z","lastOffline":"2026-09-27T16:00:00.000Z","lastDiscovered":"2026-09-27T15:00:00.000Z"}"#;
 
-    const NETBOX: &str = "APK.audio/System/Protocols/netbox/Device/Netbox-App_8080/devices";
+    const NETBOX: &str = "APK.audio/System/Protocols/netbox/Device/Netbox-App_8080/index";
 
     fn dante_registered(c: &mut Catalog) {
         c.apply(MODEL, b"Audinate DCM", 1_000);
@@ -540,7 +540,7 @@ mod tests {
     fn a_device_netbox_holds_is_tagged_with_its_id() {
         let mut c = catalog();
         dante_registered(&mut c);
-        let doc = br#"{"count":1,"returned":1,"devices":[{"id":42,"name":"dante:00:0a:92:02:77:5b"}]}"#;
+        let doc = br#"{"leaf":"index","data":{"count":1,"returned":1,"index":[[42,"dante:00:0a:92:02:77:5b"]]}}"#;
         match c.apply(NETBOX, doc, 1_001).as_slice() {
             [Change::Upsert(e)] => assert_eq!(e.netbox_id, Some(42)),
             other => panic!("expected the tag to re-register, got {other:?}"),
@@ -556,11 +556,11 @@ mod tests {
         assert_eq!(c.elements().count(), 1, "no inventory read yet: the gate stays open");
 
         // A partial page cannot prove absence: still open.
-        c.apply(NETBOX, br#"{"count":500,"returned":1,"devices":[{"id":1,"name":"other"}]}"#, 1_001);
+        c.apply(NETBOX, br#"{"leaf":"index","data":{"count":500,"returned":1,"index":[[1,"other"]]}}"#, 1_001);
         assert_eq!(c.elements().count(), 1);
 
         // Complete, and it does not hold this device: withdrawn, and said why.
-        match c.apply(NETBOX, br#"{"count":1,"returned":1,"devices":[{"id":1,"name":"other"}]}"#, 1_002).as_slice() {
+        match c.apply(NETBOX, br#"{"leaf":"index","data":{"count":1,"returned":1,"index":[[1,"other"]]}}"#, 1_002).as_slice() {
             [Change::Remove(e)] => assert_eq!(e.key, "Discovery/dante/dante:00:0a:92:02:77:5b"),
             other => panic!("expected a withdrawal, got {other:?}"),
         }
@@ -568,7 +568,7 @@ mod tests {
         assert!(verdict.contains("NetBox does not hold it"), "{verdict}");
 
         // NetBox gains it: registered again, tagged.
-        match c.apply(NETBOX, br#"{"count":2,"returned":2,"devices":[{"id":1,"name":"other"},{"id":5,"name":"dante:00:0a:92:02:77:5b"}]}"#, 1_003).as_slice() {
+        match c.apply(NETBOX, br#"{"leaf":"index","data":{"count":2,"returned":2,"index":[[1,"other"],[5,"dante:00:0a:92:02:77:5b"]]}}"#, 1_003).as_slice() {
             [Change::Upsert(e)] => assert_eq!(e.netbox_id, Some(5)),
             other => panic!("expected a registration, got {other:?}"),
         }

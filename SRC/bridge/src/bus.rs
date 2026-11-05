@@ -33,6 +33,9 @@ pub fn connect(config: &Config) -> (Client, Connection) {
     Session::new("nmos", "bridge")
         .to(&config.broker_host, config.broker_port)
         .capacity(64)
+        // rumqttc refuses an INCOMING packet over ~10 KB too. NetBox's
+        // `devices` leaf (netbox.rs) is tens of KB; 1 MiB holds it with room.
+        .max_packet(1 << 20)
         .credentials(config.credentials())
         .connect()
 }
