@@ -50,6 +50,9 @@ pub struct SimulationConfig {
     /// nothing on the bus announces a change to it, so the only way this node
     /// tracks a rebuild is by looking.
     pub reload_seconds: u64,
+    /// The BIM API (`…/api/bim`) whose `bench/systems` holds the stream plan the node
+    /// SUGGESTS IS-05 connections from (streamplan.rs). `None` = no suggestions.
+    pub bim_api: Option<String>,
 }
 
 impl Default for SimulationConfig {
@@ -73,6 +76,7 @@ impl Default for SimulationConfig {
             // while somebody is still looking at it, and slow enough that
             // re-reading a 330 KB file is not a background load.
             reload_seconds: 30,
+            bim_api: None,
         }
     }
 }
@@ -127,6 +131,9 @@ impl SimulationConfig {
         if let Some(v) = get("reload_seconds").and_then(|v| v.parse().ok()) {
             self.reload_seconds = v;
         }
+        if let Some(v) = get("bim_api") {
+            self.bim_api = Some(v.to_string());
+        }
     }
 
     fn apply_environment(&mut self) {
@@ -150,6 +157,9 @@ impl SimulationConfig {
         }
         if let Some(v) = environment("APK_SIMULATION_MODEL") {
             self.model = Some(PathBuf::from(v));
+        }
+        if let Some(v) = environment("APK_BIM_API") {
+            self.bim_api = Some(v);
         }
     }
 }

@@ -74,6 +74,9 @@ pub struct Snapshot {
     pub events: BTreeMap<String, (Value, Value)>,
     /// Where the four IS-05 maps are saved after every change. `None` = memory only.
     pub routes_file: Option<std::path::PathBuf>,
+    /// `streamplan::suggest()` over the bench's planned streams: the IS-05 connections the
+    /// plan SUGGESTS, served at `/x-suggestions`. Never applied here. `Null` = no plan read.
+    pub suggestions: Value,
 }
 
 pub const CONNECTION_API_VERSION: &str = "v1.1";
@@ -250,6 +253,16 @@ pub fn route(path: &str, snapshot: &Snapshot) -> (u16, Value) {
             (503, json!({ "code": 503, "error": "the catalog has not been published yet" }))
         } else {
             (200, snapshot.catalog.clone())
+        };
+    }
+
+    // The bench's planned streams as IS-05 connections to SUGGEST (streamplan.rs): read-only,
+    // nothing here stages or activates them.
+    if trimmed == "/x-suggestions" || trimmed == format!("{base}/x-suggestions") {
+        return if snapshot.suggestions.is_null() {
+            (503, json!({ "code": 503, "error": "no stream plan has been read (bim_api in config.ini, or APK_BIM_API)" }))
+        } else {
+            (200, snapshot.suggestions.clone())
         };
     }
 
@@ -922,6 +935,15 @@ mod tests {
         s.catalog = json!({ "schema": "apk.audio/nmos-bridge-catalog@1", "elements": [] });
         assert_eq!(route("/x-catalog", &s), (200, s.catalog.clone()));
         assert_eq!(route("/x-nmos/node/v1.3/x-catalog/", &s).0, 200);
+    }
+
+    #[test]
+    fn x_suggestions_is_503_until_a_plan_is_read_then_the_document() {
+        let mut s = snapshot();
+        assert_eq!(route("/x-suggestions", &s).0, 503);
+        s.suggestions = json!({ "schema": crate::streamplan::SCHEMA, "suggestions": [] });
+        assert_eq!(route("/x-suggestions", &s), (200, s.suggestions.clone()));
+        assert_eq!(route("/x-nmos/node/v1.3/x-suggestions", &s).0, 200);
     }
 
     #[test]

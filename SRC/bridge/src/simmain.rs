@@ -49,6 +49,7 @@ use apkaudio_nmos_bridge::nmos::{self, NodeIdentity};
 use apkaudio_nmos_bridge::nodeapi::{self, Shared, Snapshot};
 use apkaudio_nmos_bridge::registry::{Heartbeat, RegistryClient};
 use apkaudio_nmos_bridge::simconfig::SimulationConfig;
+use apkaudio_nmos_bridge::streamplan;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -66,6 +67,11 @@ nmos-simulation — the drawn bench, published as an NMOS node.
                        and exit. Without it the node runs until it is stopped.
     --withdraw         delete everything this sheet registers, and exit.
     --model <path>     a sheet to announce instead of the committed one.
+    --suggest          print the IS-05 connections the bench's stream plan
+                       SUGGESTS for this sheet's senders and receivers (JSON),
+                       and exit. Registers nothing, routes nothing.
+    --systems <path>   the bench systems (GET /api/bim/bench/systems, saved)
+                       to suggest from instead of asking bim_api.
     --config <path>    a config.ini to read instead of the one found by
                        walking up from the working directory.
     --help
@@ -84,6 +90,8 @@ struct Announcer {
     state: Mutex<State>,
     /// False when the registry has never had this node, or has forgotten it.
     node_live: AtomicBool,
+    /// The BIM API whose stream plan the node suggests connections from (streamplan.rs).
+    bim_api: Option<String>,
 }
 
 struct State {
@@ -138,6 +146,26 @@ impl Announcer {
     /// sheet that gained one pin must not take 657 resources out of the
     /// registry and put them back, because for the seconds that takes a
     /// controller sees a bench dismantling itself.
+    /// Re-read the bench's stream plan and say which IS-05 connections it suggests for what
+    /// this node has registered (`/x-suggestions`). Read-only: nothing is staged or activated.
+    fn refresh_suggestions(&self) {
+        let Some(api) = &self.bim_api else { return };
+        match streamplan::fetch_systems(api) {
+            Ok(systems) => {
+                if let Ok(mut snapshot) = self.snapshot.write() {
+                    let doc = streamplan::suggest(
+                        &systems,
+                        snapshot.senders.values(),
+                        snapshot.receivers.values(),
+                        nodeapi::CONNECTION_API_VERSION,
+                    );
+                    snapshot.suggestions = doc;
+                }
+            }
+            Err(e) => eprintln!("   ⚠️  [simulation] the stream plan was not read — {e}"),
+        }
+    }
+
     fn register_sheet(&self, bench: &Bench) -> (usize, usize) {
         if !self.register_node(bench) {
             return (0, 0);
@@ -320,6 +348,8 @@ fn main() {
     let mut run_for: Option<u64> = None;
     let mut ini: Option<PathBuf> = None;
     let mut model: Option<PathBuf> = None;
+    let mut suggest_only = false;
+    let mut systems_file: Option<PathBuf> = None;
 
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -327,6 +357,8 @@ fn main() {
             "--dry-run" => dry_run = true,
             "--plan" => as_plan = true,
             "--withdraw" => withdraw_only = true,
+            "--suggest" => suggest_only = true,
+            "--systems" => systems_file = args.next().map(PathBuf::from),
             "--for" => run_for = args.next().and_then(|v| v.parse().ok()),
             "--config" => ini = args.next().map(PathBuf::from),
             "--model" => model = args.next().map(PathBuf::from),
@@ -345,7 +377,7 @@ fn main() {
     if let Some(path) = model {
         config.model = Some(path);
     }
-    if !config.enabled && !dry_run && !as_plan {
+    if !config.enabled && !dry_run && !as_plan && !suggest_only {
         println!("   ⏸️  [simulation] disabled in config.ini; nothing to do");
         return;
     }
@@ -393,6 +425,10 @@ fn main() {
 
     if as_plan {
         print_plan(&identity, &sheet, &config.label_prefix);
+        return;
+    }
+    if suggest_only {
+        print_suggestions(&identity, &sheet, &config, systems_file.as_deref());
         return;
     }
     if dry_run {
@@ -444,6 +480,7 @@ fn main() {
             registered: BTreeSet::new(),
         }),
         node_live: AtomicBool::new(false),
+        bim_api: config.bim_api.clone(),
     });
 
     if !quiet {
@@ -482,6 +519,8 @@ fn main() {
         started.elapsed().as_secs_f64(),
         if refused == 0 { String::new() } else { format!(" · {refused} box(es) refused") },
     );
+
+    announcer.refresh_suggestions();
 
     let beat = Arc::clone(&announcer);
     let interval = config.heartbeat_seconds.max(1);
@@ -534,6 +573,8 @@ fn heartbeat_loop(announcer: Arc<Announcer>, interval: u64, reload_every: u64) {
                 let (registered, _) = announcer.register_sheet(&fresh);
                 println!("   ✅ [simulation] {registered} resource(s) after the rebuild");
             }
+            // The plan changes on its own clock (an editor's To bench), not the sheet's.
+            announcer.refresh_suggestions();
         }
     }
 }
@@ -623,4 +664,45 @@ fn print_plan(identity: &NodeIdentity, sheet: &Bench, label_prefix: &str) {
         "resources": resources,
     });
     println!("{}", serde_json::to_string_pretty(&document).unwrap_or_default());
+}
+
+/// What `--suggest` prints: the bench's planned streams joined to this sheet's senders
+/// and receivers by pin — the IS-05 PATCHes a controller could send. Sends none of them.
+fn print_suggestions(identity: &NodeIdentity, sheet: &Bench, config: &SimulationConfig, systems_file: Option<&std::path::Path>) {
+    let systems = match systems_file {
+        Some(path) => std::fs::read_to_string(path)
+            .map_err(|e| format!("{}: {e}", path.display()))
+            .and_then(|t| serde_json::from_str::<Value>(&t).map_err(|e| format!("{}: {e}", path.display()))),
+        None => match &config.bim_api {
+            Some(api) => streamplan::fetch_systems(api),
+            None => Err("no stream plan: pass --systems <file>, or set bim_api in config.ini / APK_BIM_API".into()),
+        },
+    };
+    let systems = match systems {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("❌ [simulation] {e}");
+            std::process::exit(1);
+        }
+    };
+    let announcement = Announcement {
+        node_id: &identity.id,
+        sheet: &sheet.sheet,
+        source: &sheet.source,
+        label_prefix: &config.label_prefix,
+    };
+    let plan = benchnmos::plan(&announcement, &sheet.devices);
+    let mut senders = Vec::new();
+    let mut receivers = Vec::new();
+    for device in &plan {
+        for (kind, resource) in device.in_registration_order() {
+            match kind {
+                "sender" => senders.push(resource.clone()),
+                "receiver" => receivers.push(resource.clone()),
+                _ => {}
+            }
+        }
+    }
+    let doc = streamplan::suggest(&systems, &senders, &receivers, nodeapi::CONNECTION_API_VERSION);
+    println!("{}", serde_json::to_string_pretty(&doc).unwrap_or_default());
 }

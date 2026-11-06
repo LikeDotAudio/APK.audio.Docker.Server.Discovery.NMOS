@@ -47,3 +47,4 @@ pub mod routes;
 pub mod routernmos;
 pub mod registry;
 pub mod simconfig;
+pub mod streamplan;
