@@ -72,8 +72,8 @@ path = "src/routermain.rs"
 
 [dependencies]
 # The published contracts and the runner's presence vocabulary, by SDK tag.
-apkaudio-contracts = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v2.3" }
-apk-plugin-runner = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v2.3" }
+apkaudio-contracts = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v2.4" }
+apk-plugin-runner = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v2.4" }
 
 # The bus. Blocking client, one thread: there is no async runtime here to
 # borrow and the whole program is one loop over one connection.
