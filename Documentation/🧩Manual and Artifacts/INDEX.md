@@ -8,5 +8,6 @@ How to use it and how it is built.
 | Page | What |
 |---|---|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Architecture — PROTOCOL.discovery.NMOS |
+| [INTERFACES.md](INTERFACES.md) | APK.audio.Docker.Server.Discovery.NMOS — interfaces and deployment |
 | [SMOKE.md](SMOKE.md) | Smoke test — PROTOCOL.discovery.NMOS |
 <!-- /wiki:index -->
