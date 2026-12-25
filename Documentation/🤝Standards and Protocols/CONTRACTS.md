@@ -139,3 +139,37 @@ which DockTor's `K8/endpoints.sh` reads instead of hand-kept rows.
 | `conf/node.json` | mock node: 3212 node, 3215 connection, 3216 and 3217 events, 3223 settings, 3224 control protocol, 5107 logging | `SRC/conf/node.json` |
 | `conf/UserConfig.py` | override file of the AMWA testing tool; only hosts, ports and timeouts, never a test switched off | `SRC/conf/UserConfig.py` |
 | sandbox dashboard | reads `http://127.0.0.1:3211/x-nmos/query/v1.3/<resource>` from the browser | `SRC/sandbox/index.html:199` |
+
+## Names in the source that are not contracts
+
+The source holds these names. Each one is not a contract, for the reason given.
+
+| Name | File and line | Why |
+|---|---|---|
+| `APK.audio/System/BareMetal/MonitorProbes/LinuxDesktop/APK-Shop/telemetry` | `SRC/bridge/src/catalog.rs:486` | test value in unit test code: instance of pattern `APK.audio/System/BareMetal/MonitorProbes/{probe}/{host}` |
+| `APK.audio/System/BareMetal/HAL_Fader/status` | `SRC/bridge/src/catalog.rs:499` | test value in unit test code: instance of pattern `APK.audio/System/BareMetal/{target}/…` |
+| `APK.audio/Discovery/dante/dante` | `SRC/bridge/src/catalog.rs:527` | test value in unit test code: instance of pattern `APK.audio/Discovery/{protocol}/{deviceId}`; full value `APK.audio/Discovery/dante/dante:00:0a:92:02:77:5b` |
+| `APK.audio/System/Protocols/nmos/Device/172_22_0_8_3212_d1` | `SRC/bridge/src/catalog.rs:619` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/nmos/Device/<id>[/<field>]` |
+| `APK.audio/Discovery/nmos_device/nmos_device` | `SRC/bridge/src/catalog.rs:620` | test value in unit test code: instance of pattern `APK.audio/Discovery/{protocol}/{deviceId}`; full value `APK.audio/Discovery/nmos_device/nmos_device:d1` |
+| `APK.audio/System/Protocols/elsewhere/Device/echo` | `SRC/bridge/src/catalog.rs:646` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/Discovery/elsewhere/elsewhere` | `SRC/bridge/src/catalog.rs:647` | test value in unit test code: instance of pattern `APK.audio/Discovery/{protocol}/{deviceId}`; full value `APK.audio/Discovery/elsewhere/elsewhere:echo` |
+| `APK.audio/System/Protocols/dante/Device/Metro16-DANTE2AVB` | `SRC/bridge/src/discovered.rs:405` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/System/Protocols/visa/Device/LCR/4263A/Dev711` | `SRC/bridge/src/discovered.rs:441` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/Discovery/chromecast/chromecast` | `SRC/bridge/src/discovered.rs:467` | test value in unit test code: instance of pattern `APK.audio/Discovery/{protocol}/{deviceId}`; full value `APK.audio/Discovery/chromecast/chromecast:0bb426e5069e6ecc0866a8a9f387e649` |
+| `APK.audio/System/Protocols/chromecast/Device/Speaker/Garage_speaker` | `SRC/bridge/src/discovered.rs:468` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/System/Protocols/visa/Device/Power/66104A/Dev730-4/Reading/Read_IDN` | `SRC/bridge/src/discovered.rs:478` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/visa/Device/…/Reading/<command>` |
+| `APK.audio/Discovery/_engine/status` | `SRC/bridge/src/discovered.rs:481` | test value in unit test code: instance of pattern `APK.audio/Discovery/_engine/status` |
+| `APK.audio/Discovery/dnssd/dnssd` | `SRC/bridge/src/discovered.rs:498` | test value in unit test code: instance of pattern `APK.audio/Discovery/{protocol}/{deviceId}`; full value `APK.audio/Discovery/dnssd/dnssd:Living-Room.local` |
+| `APK.audio/System/Protocols/dnssd/Device/_airplay__tcp/Living_Room` | `SRC/bridge/src/discovered.rs:499` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/System/Protocols/dnssd/Device/_companion-link__tcp/Living_Room` | `SRC/bridge/src/discovered.rs:500` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/Gui/Mixer/Desk/Strip/_unrouted/Level` | `SRC/bridge/src/element.rs:552` | test value: a GUI topic that the unit test expects not to become an element |
+| `APK.audio/System/Heartbeat` | `SRC/bridge/src/element.rs:553` | test value: a topic that the unit test expects not to become an element |
+| `APK.audio/System/BareMetal/MonitorProbes/LinuxDesktop/APK-Shop/status` | `SRC/bridge/src/element.rs:577` | test value in unit test code: instance of pattern `APK.audio/System/BareMetal/MonitorProbes/{probe}/{host}` |
+| `APK.audio/System/BareMetal/HAL_Fader` | `SRC/bridge/src/element.rs:608` | test value in unit test code: instance of pattern `APK.audio/System/BareMetal/{target}/…` |
+| `APK.audio/System/BareMetal/MonitorProbes/LinuxDesktop/APK-Shop` | `SRC/bridge/src/element.rs:626` | test value in unit test code: instance of pattern `APK.audio/System/BareMetal/MonitorProbes/{probe}/{host}` |
+| `APK.audio/System/Protocols/visa/Device/Scope/DS1104Z/DevDS1104Z` | `SRC/bridge/src/element.rs:663` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/System/Protocols/visa/Device/DMM/34401A/DevttyUSB3/Reading/Get_Func` | `SRC/bridge/src/events.rs:340` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/visa/Device/…/Reading/<command>` |
+| `APK.audio/System/Protocols/visa/Device/DMM/34401A/DevttyUSB3` | `SRC/bridge/src/events.rs:341` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/System/Protocols/visa/Device/SA/N9320B/Dev1` | `SRC/bridge/src/events.rs:345` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/System/Protocols/visa/Device/Scope/x/Devx` | `SRC/bridge/src/nmos.rs:532` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
+| `APK.audio/System/BareMetal/HID/SpaceNavigator/status` | `SRC/bridge/src/nmos.rs:569` | test value in unit test code: instance of pattern `APK.audio/System/BareMetal/{target}/…` |
