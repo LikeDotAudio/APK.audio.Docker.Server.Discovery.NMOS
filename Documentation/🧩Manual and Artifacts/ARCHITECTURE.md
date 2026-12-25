@@ -2,7 +2,7 @@
 
 How to use the NMOS bench and how it works inside. Where this bench sits among the NMOS plugins and OS
 pages is in the repo [README](../../README.md) ("Where NMOS lives"); bus topics are in
-[CONTRACTS.md](../CONTRACTS.md).
+[CONTRACTS.md](../%F0%9F%A4%9DStandards%20and%20Protocols/CONTRACTS.md).
 
 ← [Wiki home](../README.md)
 
@@ -45,7 +45,7 @@ cargo run --manifest-path SRC/bridge/Cargo.toml -- --dry-run --for 10
 5. `nodeapi.rs` serves the same snapshot on 3218: the IS-04 Node API (read-only), the IS-05 Connection API
    (`/x-nmos/connection/v1.1/`, single and bulk; rules in `connection.rs`), the IS-07 Events API
    (`/x-nmos/events/v1.0/sources/<id>/{type,state}`) and `/x-catalog` (the catalog's decisions, with a
-   `netbox` block).
+   `netbox` block), plus `/x-suggestions` and `/x-manifest`.
 6. `events.rs` turns each `…/Device/…/Reading/<command>[/<field>]` of a registered element into an IS-07
    source/flow/sender plus one boolean tally per element, published retained at
    `APK.audio/System/Protocols/nmos-bridge/Events/<source_id>`.

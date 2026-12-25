@@ -1,5 +1,7 @@
 # 🛰️ PROTOCOL.discovery.NMOS — the NMOS bench
 
+**Documentation:** [Manual](Documentation/%F0%9F%A7%A9Manual%20and%20Artifacts/MANUAL.md) · [Contracts](Documentation/%F0%9F%A4%9DStandards%20and%20Protocols/CONTRACTS.md) · [Character](Documentation/%F0%9F%8F%9BPhilosophy/CHARACTER.md) · [Ideas](Documentation/%F0%9F%92%A1Notes%20and%20Ideas/DEVELOPMENT-IDEAS.md)
+
 The AMWA NMOS specification bench in one container, `NMOS-Dev`: an nmos-cpp **registry** (IS-04
 Registration + Query, IS-09 System), an nmos-cpp **mock node** (IS-04 Node, IS-05, IS-07, IS-08), an nginx
 **sandbox dashboard**, and our **`nmos-bridge`** — the DataBus published as an NMOS node. Under the `conformance`
@@ -34,7 +36,7 @@ Healthcheck: `GET :3211/x-nmos/query/v1.3/` **and** `GET :3212/x-nmos/node/v1.3/
 
 | Binary | What |
 |---|---|
-| `nmos-bridge` (default) | Subscribes to the bus (`APK.audio/Discovery/{protocol}/{deviceId}`, `APK.audio/System/BareMetal/…`, `APK.audio/System/Protocols/{proto}/Device/…`) and registers one NMOS Device `APK:audio:…` with a Sender and a Receiver per element. Read-only Node API on 3218; never publishes to the bus; never registers itself. UUIDv5 ids, so a restart re-registers the same resources. Elements go stale at 90 s, are forgotten at 300 s; 2 s heartbeat. The one binary the container runs |
+| `nmos-bridge` (default) | Subscribes to the bus (`APK.audio/Discovery/{protocol}/{deviceId}`, `APK.audio/System/BareMetal/…`, `APK.audio/System/Protocols/{proto}/Device/…`) and registers one NMOS Device `APK:audio:…` with a Sender and a Receiver per element. Node, IS-05 Connection and IS-07 Events APIs on 3218; publishes IS-07 state and route documents under `System/Protocols/nmos-bridge/` and forwards routed messages; never registers itself. UUIDv5 ids, so a restart re-registers the same resources. Elements go stale at 90 s, are forgotten at 300 s; 2 s heartbeat. The one binary the container runs |
 | `nmos-simulation` | Registers what is drawn on `Simulation/Bench.json` under its own node (3219), tagged `apk.audio/simulated`. Not started by the container |
 | `nmos-router` | The HP 3235's ports as an IS-04 node — `--plan` and `--dry-run` only; registers nothing |
 
@@ -84,7 +86,7 @@ Measured 2026-10-30:
 ## Docs
 
 `Documentation/🤝Standards and Protocols/Protocols/nmos/`: `testSchema.md` (the five-step flow), `Receiver.md`,
-`Transmitter.md`, `AMWA_Testing_Deep_Dive.md`, `is12-next steps.wasm.md`. `Documentation/CONTRACTS.md`: what this stack
+`Transmitter.md`, `AMWA_Testing_Deep_Dive.md`, `is12-next steps.wasm.md`. `Documentation/🤝Standards and Protocols/CONTRACTS.md`: what this stack
 reads from the bus and serves.
 
 ## Where NMOS lives
@@ -113,14 +115,15 @@ What this stack actually does, and where:
   suite are upstream images pinned **by digest**, never by tag; our crate carries the `apkaudio-` prefix and
   `APK:audio:` on every label —
   `Docker/Dockerfile`, `SRC/bridge/Cargo.toml`.
-- **The bridge reads; it never writes.** No bus publish, no IS-05 control, a read-only Node API, and it cannot
-  register itself because it reads only device topic roots — `SRC/bridge/src/main.rs`, `nodeapi.rs`, `element.rs`.
+- **The bridge writes only by rule.** IS-07 state, route documents and guarded forwarding; the Node API is
+  read-only, the IS-05 API is the one write surface, and it cannot register itself —
+  `SRC/bridge/src/events.rs`, `routes.rs`, `element.rs`.
 - **Identity is derived, not minted.** UUIDv5 from the element's bus identity, so restarts do not duplicate
   resources; `nmos-router` refuses to register until its derivation is proved offline —
   `SRC/bridge/src/ids.rs`, `routermain.rs`.
 - **Trust decays.** Elements unseen for 90 s are stale and for 300 s forgotten — `SRC/bridge/config.ini`.
 - **Contracts are called, not restated.** The bridge takes `apkaudio-contracts` and `apk-plugin-runner` from
-  the SDK tag `sdk-v0.7` (a git dependency works from this build context) — `SRC/bridge/Cargo.toml`,
+  the SDK tag `sdk-v2.5` (a git dependency works from this build context) — `SRC/bridge/Cargo.toml`,
   `src/discovered.rs`, `config.rs`, `element.rs`; the MQTT client lives only in `src/bus.rs`.
 - **Optional weight is a profile** (Dockers law 5): the AMWA suite and the facade are `conformance` only.
 - **No auth, so loopback only.** Every published port is `127.0.0.1` — compose `ports:`.
