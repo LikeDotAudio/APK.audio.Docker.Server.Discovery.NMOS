@@ -107,7 +107,7 @@ which DockTor's `K8/endpoints.sh` reads instead of hand-kept rows.
 
 ## Config file
 
-`SRC/bridge/config.ini`. `[nmos-bridge]`: `enabled`, `broker_host`, `broker_port`, `registry_host`, `registry_port`, `node_bind_host`, `node_advertise_host`, `node_port`, `label_prefix`, `stale_after_seconds`, `forget_after_seconds`, `heartbeat_seconds`, `require_netbox`, `mirror_protocols`. `[nmos-simulation]`: the same registry and node keys, `reload_seconds`, `bim_api`. The file holds no credentials.
+`SRC/bridge/config.ini`. `[nmos-bridge]`: `enabled`, `broker_host`, `broker_port`, `registry_host`, `registry_port`, `node_bind_host`, `node_advertise_host`, `node_port`, `label_prefix`, `stale_after_seconds`, `forget_after_seconds`, `heartbeat_seconds`, `require_netbox`, `mirror_protocols`, `state_file` (`SRC/bridge/src/config.rs:129-175`). Booleans accept `true`, `1`, `yes`. Defaults: registry `127.0.0.1:3210`, node `127.0.0.1:3218`, label prefix `APK:audio:`, stale 90 s, forget 300 s, heartbeat 2 s, mirror `nmos_device` (`:72-105`). The file is found as `config.ini` or `bridge/config.ini`, from the working folder up (`:241-252`). `[nmos-simulation]`: the same registry and node keys, `reload_seconds`, `bim_api`. The file holds no credentials.
 
 ## Command line
 
@@ -128,6 +128,34 @@ which DockTor's `K8/endpoints.sh` reads instead of hand-kept rows.
 | `nmos-simulation` Node API | port 3219 (`[nmos-simulation]` in `config.ini`) | `SRC/bridge/config.ini` |
 | stream plan | reads `GET /api/bim/bench/systems` (systems of kind `stream`) and suggests IS-05 connections; it never applies them | `SRC/bridge/src/streamplan.rs:1` |
 | `nmos-router` | also `--cards PATH`, `--label-prefix S`, `--host H`, `--port N`; it registers nothing | `SRC/bridge/src/routermain.rs:65` |
+
+## Route documents and forwarding (`SRC/bridge/src/routes.rs`)
+
+A `…/nmos-bridge/Routes/<receiver_id>` document is `{receiver_id, label, sender_id, listens_to, forwards_to[], forwarding, why_not}` (`:65-73`). Only receivers with `master_enable` make a route (`:103`). `listens_to` is the receiver's `transport_params[0].broker_topic`, else the sender's active `broker_topic`, else its `apk.audio/bus-topic` tag (`:79-113`). `why_not` is one of: no `sender_id`; no topic for the sender; no input topic for the device; the topic is this device's own input; the topic is another route's target (`:116-138`).
+
+A forwarded message must be one line of printable ASCII, 1 to 512 bytes, not starting with `{` or `[` (`:155-162`). A retained replay is never forwarded (`SRC/bridge/src/main.rs:399-403`).
+
+## HTTP paths of port 3218 (`SRC/bridge/src/nodeapi.rs:245-423`)
+
+| Path | Reply |
+|---|---|
+| `/`, `/x-nmos`, `/x-nmos/{node,connection,events}` | version listings |
+| `/x-nmos/node/v1.3/self`, `/<collection>[/<id>]`, `/x-manifest` | Node API resources |
+| `/x-nmos/events/v1.0/sources[/<id>[/type\|state]]` | IS-07; `state.identity.flow_id` is removed (`:315-320`) |
+| `/x-nmos/connection/<ver>/single/{senders,receivers}/<id>/{constraints,staged,active,transporttype}` | IS-05; a sender's `transportfile` is 404 (MQTT); `bulk` GET is 405 |
+
+Errors are `{code, error, debug}`.
+
+## NetBox index payload (`SRC/bridge/src/netbox.rs:63-84`)
+
+`{data: {count, returned, index: [[id, name], …]}}` (the `data` wrapper is optional). The index of a server is complete when `count` equals `returned`. An empty payload removes that server.
+
+## Compose contracts (`Docker/docker-compose.yml`)
+
+- Project and network `protocols`; `NMOS-Dev` also joins `apk-audio_default` (external) as `bus`. Aliases `nmos-registry`, `nmos-node`, `nmos-sandbox`, `nmos-bridge`.
+- `APK_NMOS_MQTT_HOST` (default `broker`) sets the container's `MQTT_HOST`. The compose file sets `APK_NMOS_BRIDGE_STATE=/var/lib/apk/nmos-bridge/routes.json` on volume `nmos-bridge-state`.
+- `NMOS-Testing` (ports 5000, 5001) and `APK-NMOS-Facade` (profile `conformance`, build secret `APK_DEPS_TOKEN`). The facade is built from `PLUGIN.NMOS_CONTROL`.
+- Health: `:3211` Query API and `:3212` Node API must answer.
 
 ## Container start and fixture files
 
@@ -173,3 +201,11 @@ The source holds these names. Each one is not a contract, for the reason given.
 | `APK.audio/System/Protocols/visa/Device/SA/N9320B/Dev1` | `SRC/bridge/src/events.rs:345` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
 | `APK.audio/System/Protocols/visa/Device/Scope/x/Devx` | `SRC/bridge/src/nmos.rs:532` | test value in unit test code: instance of pattern `APK.audio/System/Protocols/<protocol>/Device/<device path>` |
 | `APK.audio/System/BareMetal/HID/SpaceNavigator/status` | `SRC/bridge/src/nmos.rs:569` | test value in unit test code: instance of pattern `APK.audio/System/BareMetal/{target}/…` |
+
+## Audit coverage
+
+Line-by-line audit, 2026-12-24.
+
+Files read: `Docker/docker-compose.yml`, `SRC/bridge/src/routes.rs` and `config.rs` (code before the unit tests), `netbox.rs` (first 80 code lines), the `route()` function of `nodeapi.rs`. Selected lines only, found by search, of `events.rs` and `main.rs`. Comments were filtered out.
+
+First-party files not read: `Docker/Dockerfile`; `SRC/bridge/src/` `bench.rs`, `benchnmos.rs`, `browse.rs`, `bus.rs`, `catalog.rs`, `connection.rs`, `discovered.rs`, `element.rs`, `ids.rs`, `lib.rs`, `nmos.rs`, `registry.rs`, `router.rs`, `routermain.rs`, `routernmos.rs`, `simconfig.rs`, `simmain.rs`, `streamplan.rs`, and most of `events.rs`, `main.rs`, `nodeapi.rs`; `SRC/bridge/Cargo.toml`, `config.ini`; `SRC/conf/*`, `entrypoint-nmos-dev.sh`, `nmos_rig.py`, `nmos_tester.py`, `paging_audit.py`, `sandbox/index.html`, `test.sh`; `README.md`. The earlier entries of this page that depend on those files were not checked again in this audit.
