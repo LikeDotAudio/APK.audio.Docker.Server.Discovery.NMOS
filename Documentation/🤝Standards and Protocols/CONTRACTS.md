@@ -118,3 +118,24 @@ which DockTor's `K8/endpoints.sh` reads instead of hand-kept rows.
 | `SRC/nmos_tester.py` | `--registry`, `--path`, `--timeout` |
 | `SRC/paging_audit.py` | `--query` |
 | `SRC/nmos_rig.py` | `--up` |
+
+## `HOSTNAME`, simulation and router command lines
+
+| Item | Contract | Kept at |
+|---|---|---|
+| `HOSTNAME` | the name in the bridge node identity; default `apk-nmos-bridge` | `SRC/bridge/src/main.rs:493` |
+| `nmos-simulation` | `--dry-run`, `--plan`, `--withdraw`, `--suggest`, `--systems F`, `--for S`, `--config F`, `--model F`, `--help` | `SRC/bridge/src/simmain.rs:357` |
+| `nmos-simulation` Node API | port 3219 (`[nmos-simulation]` in `config.ini`) | `SRC/bridge/config.ini` |
+| stream plan | reads `GET /api/bim/bench/systems` (systems of kind `stream`) and suggests IS-05 connections; it never applies them | `SRC/bridge/src/streamplan.rs:1` |
+| `nmos-router` | also `--cards PATH`, `--label-prefix S`, `--host H`, `--port N`; it registers nothing | `SRC/bridge/src/routermain.rs:65` |
+
+## Container start and fixture files
+
+| Item | Contract | Kept at |
+|---|---|---|
+| entrypoint | starts mDNS, Nginx, the registry, the mock node, then the bridge in a restart loop; the container ends when the registry or the node ends | `SRC/entrypoint-nmos-dev.sh` |
+| entrypoint defaults | `MQTT_HOST` `host.docker.internal`, `APK_NMOS_NODE_HOST` `nmos-bridge`; compose values win | `SRC/entrypoint-nmos-dev.sh` |
+| `conf/registry.json` | also settings port 3209 and IS-04 Node port 3220 | `SRC/conf/registry.json` |
+| `conf/node.json` | mock node: 3212 node, 3215 connection, 3216 and 3217 events, 3223 settings, 3224 control protocol, 5107 logging | `SRC/conf/node.json` |
+| `conf/UserConfig.py` | override file of the AMWA testing tool; only hosts, ports and timeouts, never a test switched off | `SRC/conf/UserConfig.py` |
+| sandbox dashboard | reads `http://127.0.0.1:3211/x-nmos/query/v1.3/<resource>` from the browser | `SRC/sandbox/index.html:199` |
